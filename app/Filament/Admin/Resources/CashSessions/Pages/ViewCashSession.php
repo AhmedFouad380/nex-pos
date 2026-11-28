@@ -22,6 +22,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Utilities\Set;
 
 /** X report while open, Z report once closed. A manager can close someone else's shift. */
 class ViewCashSession extends Page
@@ -92,18 +93,23 @@ class ViewCashSession extends Page
                     $this->record = $this->resolveRecord($this->session()->getKey());
                 }),
             Action::make('editAmounts')->label(__('Edit amounts'))->icon('heroicon-o-pencil-square')->color('warning')
-                ->visible(fn () => $this->session()->status === CashSessionStatus::Closed && $this->session()->received_at === null
-                    && auth()->user()?->can('cash_register.close_others'))
-                ->modalDescription(__('Correct the expected and the counted cash of this shift. The shortage / overage and its entry are recalculated, and the change is kept in the activity log with your name.'))
-                ->fillForm(fn () => ['expected' => (float) $this->session()->expected_cash, 'counted' => (float) $this->session()->counted_cash])
+                ->visible(fn () => $this->session()->received_at === null && auth()->user()?->can('cash_register.close_others'))
+                ->modalDescription(__('Correct the opening cash of this shift, and the counted cash once it is closed. The expected cash is recalculated from the opening cash and the shift operations, with the shortage / overage and its entry; the change is kept in the activity log with your name.'))
+                ->fillForm(fn () => ['opening_float' => (float) $this->session()->opening_float, 'expected' => (float) $this->session()->expected_cash,
+                    'counted' => (float) $this->session()->counted_cash])
                 ->schema([
+                    TextInput::make('opening_float')->label(__('Opening cash'))->numeric()->minValue(0)->required()->live(onBlur: true)
+                        // the expected follows: what the operations brought + the new opening cash
+                        ->afterStateUpdated(fn ($state, Set $set) => $set('expected', round((float) $this->summary()['expected_cash'] - (float) $this->session()->opening_float + (float) $state, 2))),
                     TextInput::make('expected')->label(__('Expected in drawer'))->numeric()->required()
-                        ->helperText(fn () => __('Calculated from the shift operations').': '.number_format((float) $this->summary()['expected_cash'], 2)),
-                    TextInput::make('counted')->label(__('Counted cash'))->numeric()->minValue(0)->required(),
+                        ->helperText(fn () => __('Calculated from the shift operations').': '.number_format((float) $this->summary()['expected_cash'], 2))
+                        ->visible(fn () => $this->session()->status === CashSessionStatus::Closed),
+                    TextInput::make('counted')->label(__('Counted cash'))->numeric()->minValue(0)->required()
+                        ->visible(fn () => $this->session()->status === CashSessionStatus::Closed),
                     Textarea::make('reason')->label(__('Reason'))->rows(2)->required(),
                 ])
                 ->action(function (array $data) {
-                    DomainGuard::run(fn () => app(EditShiftAmounts::class)->handle($this->session(), $data['expected'], $data['counted'], $data['reason']));
+                    DomainGuard::run(fn () => app(EditShiftAmounts::class)->handle($this->session(), $data['opening_float'], $data['counted'] ?? null, $data['reason'], $data['expected'] ?? null));
                     Notification::make()->success()->title(__('Shift amounts updated'))->send();
                     $this->record = $this->resolveRecord($this->session()->getKey());
                 }),

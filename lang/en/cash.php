@@ -22,7 +22,7 @@ return [
         'not_enough_cash' => 'The amount is more than the cash in the drawer.',
         'suspended_sales' => 'There are suspended sales on this shift. Finish or delete them before closing.',
     ],
-    'amounts_edited' => ':user edited the amounts at :at — expected :expected, counted :counted — reason: :reason',
+    'amounts_edited' => ':user edited the amounts at :at — opening :opening, counted :counted — reason: :reason',
     'receipt_note' => 'Cash of shift #:shift received — :cashier — :branch',
     'count_adjustment' => ':box adjusted to the count: book :book, counted :counted',
     'statement_kinds' => [

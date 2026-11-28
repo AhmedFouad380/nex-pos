@@ -5,6 +5,7 @@ use App\Domain\CashManagement\Actions\CloseCashSession;
 use App\Domain\CashManagement\Actions\EditShiftAmounts;
 use App\Domain\CashManagement\Actions\ReceiveShiftCash;
 use App\Domain\CashManagement\Services\BranchCash;
+use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\AccountTransfer;
 use App\Domain\Foundation\Models\Location;
@@ -126,22 +127,33 @@ it('shows each branch cash on the dashboard and the day close report', function 
     livewire(DailyCashClosePage::class)->assertOk()->assertSee('بانتظار الاستلام')->assertSee('100.00');
 });
 
-it('lets a manager correct the expected and counted cash of a closed shift, logged with the reason', function () {
+it('lets a manager correct the opening and counted cash of a shift, logged with the reason', function () {
+    // closed: expected was 100 (no opening cash + 100 sales); 50 was in the drawer at the start, 140 counted
     livewire(ViewCashSession::class, ['record' => $this->session->id])
-        ->callAction('editAmounts', ['expected' => 120, 'counted' => 90, 'reason' => 'سند اتسجل على الوردية غلط'])
-        ->assertHasNoActionErrors()->assertSee('سند اتسجل على الوردية غلط')->assertSee('المحسوب من عمليات الوردية');
+        ->mountAction('editAmounts')->setActionData(['opening_float' => 50])->assertActionDataSet(['expected' => 150])
+        ->setActionData(['counted' => 140, 'reason' => 'الافتتاحية اتكتبت غلط'])->callMountedAction()
+        ->assertHasNoActionErrors()->assertSee('الافتتاحية اتكتبت غلط');
 
     $session = $this->session->refresh();
-    expect((float) $session->expected_cash)->toBe(120.0)->and((float) $session->counted_cash)->toBe(90.0)
-        ->and((float) $session->difference)->toBe(-30.0);
+    expect((float) $session->opening_float)->toBe(50.0)->and((float) $session->expected_cash)->toBe(150.0)
+        ->and((float) $session->counted_cash)->toBe(140.0)->and((float) $session->difference)->toBe(-10.0);
     $shortage = DB::table('journal_entries')->where('source_type', 'cash_session')->where('source_id', $session->id)->value('id');
-    expect((float) DB::table('journal_lines')->where('journal_entry_id', $shortage)->sum('debit'))->toBe(30.0);
+    expect((float) DB::table('journal_lines')->where('journal_entry_id', $shortage)->sum('debit'))->toBe(10.0);
 
     $log = Activity::query()->where('subject_type', 'cash_session')->where('subject_id', $session->id)->latest('id')->first();
     expect($log->causer_id)->toBe(auth()->id())
-        ->and($log->attribute_changes['old']['counted_cash'] ?? null)->toBe('100.0000')->and($log->attribute_changes['attributes']['counted_cash'] ?? null)->toBe('90.0000');
+        ->and($log->attribute_changes['old']['opening_float'] ?? null)->toBe('0.0000')->and($log->attribute_changes['attributes']['opening_float'] ?? null)->toBe('50.0000');
 
-    app(ReceiveShiftCash::class)->handle($session, 90, $this->main->id);
-    expect(fn () => app(EditShiftAmounts::class)->handle($session->refresh(), 100, 100, 'x'))
+    // the expected can also be set by hand
+    app(EditShiftAmounts::class)->handle($session, 50, 140, 'سند على وردية تانية', 145);
+    expect((float) $session->refresh()->expected_cash)->toBe(145.0)->and((float) $session->difference)->toBe(-5.0);
+
+    // an open shift: only the opening cash, the expected follows live
+    $open = openSession();
+    app(EditShiftAmounts::class)->handle($open, 200, null, 'فكة');
+    expect((float) app(CashSessionSummary::class)->summarize($open->refresh())['expected_cash'])->toBe(200.0);
+
+    app(ReceiveShiftCash::class)->handle($session, 140, $this->main->id);
+    expect(fn () => app(EditShiftAmounts::class)->handle($session->refresh(), 0, 100, 'x'))
         ->toThrow(DomainException::class, 'ألغِ الاستلام');
 });

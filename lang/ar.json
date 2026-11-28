@@ -999,7 +999,7 @@
     "From the next shift: :branches": "من الوردية القادمة: :branches",
     "only the movements of this branch, with the balance of this branch alone": "حركات هذا الفرع فقط، والرصيد رصيد هذا الفرع وحده",
     "Edit amounts": "تعديل المبالغ",
-    "Correct the expected and the counted cash of this shift. The shortage / overage and its entry are recalculated, and the change is kept in the activity log with your name.": "صحّح المتوقع في الدرج والنقدية المعدودة لهذه الوردية. يُعاد حساب العجز أو الزيادة وقيده، ويُحفظ التعديل في السجل باسمك.",
+    "Correct the opening cash of this shift, and the counted cash once it is closed. The expected cash is recalculated from the opening cash and the shift operations, with the shortage / overage and its entry; the change is kept in the activity log with your name.": "صحّح النقدية الافتتاحية لهذه الوردية، والنقدية المعدودة إذا كانت مقفولة. يُعاد حساب المتوقع في الدرج من الافتتاحية وعمليات الوردية، ومعه العجز أو الزيادة وقيده، ويُحفظ التعديل في السجل باسمك.",
     "Calculated from the shift operations": "المحسوب من عمليات الوردية",
     "Shift amounts updated": "تم تعديل مبالغ الوردية"
 }

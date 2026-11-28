@@ -22,7 +22,7 @@ return [
         'not_enough_cash' => 'المبلغ أكبر من النقدية الموجودة في الدرج.',
         'suspended_sales' => 'يوجد فواتير معلقة على هذه الوردية. أنهِها أو احذفها قبل القفل.',
     ],
-    'amounts_edited' => 'عدّل :user المبالغ في :at — المتوقع :expected، المعدود :counted — السبب: :reason',
+    'amounts_edited' => 'عدّل :user المبالغ في :at — الافتتاحية :opening، المعدود :counted — السبب: :reason',
     'receipt_note' => 'استلام نقدية الوردية #:shift — :cashier — :branch',
     'count_adjustment' => 'تسوية :box بالجرد: الدفتري :book والمعدود :counted',
     'statement_kinds' => [
