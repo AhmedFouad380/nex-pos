@@ -1,16 +1,22 @@
 <?php
 
+use App\Domain\Finance\Actions\RecordPayment;
 use App\Domain\Finance\Enums\PaymentDirection;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\Payment;
+use App\Domain\Finance\Models\PaymentMethod;
 use App\Domain\Foundation\Models\Location;
 use App\Filament\Admin\Resources\PaymentVouchers\Pages\ListPaymentVouchers;
 use App\Filament\Admin\Resources\PaymentVouchers\Pages\ViewPaymentVoucher;
+use App\Filament\Admin\Resources\PaymentVouchers\PaymentVoucherResource;
 use App\Filament\Admin\Resources\ReceiptVouchers\Pages\ListReceiptVouchers;
 use App\Filament\Admin\Resources\ReceiptVouchers\Pages\ViewReceiptVoucher;
+use App\Filament\Admin\Resources\ReceiptVouchers\ReceiptVoucherResource;
+use App\Filament\Admin\Support\PaymentActions;
 use App\Filament\Admin\Support\VoucherResource;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Spatie\Permission\Models\Role;
 
 use function Pest\Livewire\livewire;
 
@@ -108,16 +114,39 @@ it('lists vouchers only; money taken on an invoice stays on the invoice and its 
 });
 
 it('opens each voucher page with its own permission, not with view payments', function () {
-    $role = Spatie\Permission\Models\Role::create(['name' => 'صرف فقط', 'guard_name' => 'web']);
+    $role = Role::create(['name' => 'صرف فقط', 'guard_name' => 'web']);
     $role->givePermissionTo(['admin.access', 'payments.view', 'vouchers.payment']);
     $user = User::factory()->create();
     $user->assignRole($role);
     $this->actingAs($user);
 
-    expect(App\Filament\Admin\Resources\PaymentVouchers\PaymentVoucherResource::canViewAny())->toBeTrue()
-        ->and(App\Filament\Admin\Resources\ReceiptVouchers\ReceiptVoucherResource::canViewAny())->toBeFalse();
+    expect(PaymentVoucherResource::canViewAny())->toBeTrue()
+        ->and(ReceiptVoucherResource::canViewAny())->toBeFalse();
 
     $role->givePermissionTo('vouchers.receipt');
     $user->unsetRelation('roles')->forgetCachedPermissions();
-    expect(App\Filament\Admin\Resources\ReceiptVouchers\ReceiptVoucherResource::canViewAny())->toBeTrue();
+    expect(ReceiptVoucherResource::canViewAny())->toBeTrue();
+});
+
+it('pays a voucher from another box chosen by the accountant, outside the shift; a cashier stays on the branch box', function () {
+    $session = openSession(); // nothing in the drawer
+    $custody = Account::query()->create(['code' => '1029901', 'name' => 'عهدة المحاسب', 'type' => 'asset', 'sub_type' => 'cash', 'is_postable' => true]);
+    $supplier = makeSupplier();
+
+    livewire(ListPaymentVouchers::class)
+        ->mountAction('newVoucher')->setActionData(['party' => 'supplier', 'location_id' => $this->location->id])
+        ->assertActionDataSet(['account_id' => app(RecordPayment::class)
+            ->accountFor(PaymentMethod::query()->findOrFail(cashMethodId()), $this->location->id)])
+        ->setActionData(['contact_id' => $supplier->id, 'amount' => 250, 'account_id' => $custody->id, 'paid_at' => now()->toDateTimeString()])
+        ->callMountedAction()->assertHasNoActionErrors();
+
+    $payment = Payment::query()->where('contact_id', $supplier->id)->sole();
+    expect($payment->account_id)->toBe($custody->id)->and($payment->cash_session_id)->toBeNull();
+
+    // a cashier cannot pick the box: the branch drawer, which holds nothing
+    $cashier = User::factory()->create();
+    $cashier->assignRole('cashier');
+    $cashier->locations()->attach($this->location->id);
+    $this->actingAs($cashier);
+    expect(PaymentActions::chosenBox(['account_id' => $custody->id]))->toBeNull();
 });

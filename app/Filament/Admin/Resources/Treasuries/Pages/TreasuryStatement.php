@@ -2,12 +2,13 @@
 
 namespace App\Filament\Admin\Resources\Treasuries\Pages;
 
-use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\CashManagement\Models\CashHandover;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\Payment;
 use App\Domain\Finance\Services\GeneralLedger;
 use App\Domain\Payroll\Models\EmployeeAdvance;
+use App\Filament\Admin\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Admin\Resources\CashSessions\CashSessionResource;
 use App\Filament\Admin\Resources\JournalEntries\JournalEntryResource;
 use App\Filament\Admin\Resources\Treasuries\TreasuryResource;
@@ -64,7 +65,7 @@ class TreasuryStatement extends Page
         $ids = fn (string $type) => $ledger['rows']->where('source_type', $type)->pluck('source_id')->unique()->all();
         $payments = Payment::query()->whereKey($ids('payment'))->with(['allocations.allocatable', 'contact', 'counterAccount'])->get()->keyBy('id');
         $advances = EmployeeAdvance::query()->whereIn('payment_id', $payments->keys())->pluck('payment_id')->flip();
-        $receipts = CashSession::query()->whereIn('account_transfer_id', $ids('account_transfer'))->pluck('id', 'account_transfer_id');
+        $receipts = CashHandover::query()->whereIn('account_transfer_id', $ids('account_transfer'))->pluck('id', 'account_transfer_id');
         $summary = app(CashSessionSummary::class);
 
         $rows = [];
@@ -81,7 +82,7 @@ class TreasuryStatement extends Page
             } elseif ($row->source_type === 'account_transfer') {
                 $kind = isset($receipts[$row->source_id]) ? __('cash.statement_kinds.shift_receipt') : __('cash.statement_kinds.transfer');
                 if (isset($receipts[$row->source_id])) {
-                    $url = CashSessionResource::getUrl('view', ['record' => $receipts[$row->source_id]]);
+                    $url = CashHandoverResource::getUrl('view', ['record' => $receipts[$row->source_id]]);
                 }
             } elseif ($row->source_type === 'cash_session') {
                 $kind = __('cash.statement_kinds.shift_difference');

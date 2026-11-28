@@ -41,7 +41,7 @@ beforeEach(function () {
     $this->tea = makeVariation(['alert_qty' => 9], ['purchase_price' => 6, 'sell_price' => 10, 'sell_price_inc_tax' => 10]);
     $this->supplier = makeSupplier();
     makePurchase($this->supplier, [[$this->tea, 10, 6]]);
-    $this->session = openSession();
+    $this->session = openSession(null, 100000);
     // 3 sold for cash, 1 of them returned to stock; 2 sold on credit
     $sale = sell([[$this->tea, 3]], [cash(30)], ['cashSessionId' => $this->session->id]);
     app(CreateSaleReturn::class)->handle($sale, [['sale_item_id' => $sale->items()->value('id'), 'qty' => 1]], cashMethodId(), $this->session->id);

@@ -27,11 +27,17 @@
         </x-filament::section>
         <x-filament::section :heading="__('Cash summary')">
             <table class="cs-table">
-                <tr><td>{{ __('Opening cash') }}</td><td class="num">{{ $fmt($sum['opening']) }}</td></tr>
+                <tr><td>{{ __('Opening cash') }}@if ($s->previous) <span style="opacity: .65; font-size: .8rem">({{ __('from :name', ['name' => $s->previous->user->name ?? '—']) }})</span>@endif</td><td class="num">{{ $fmt($sum['opening']) }}</td></tr>
+                @if ($s->found_cash !== null)
+                    <tr><td style="color: rgb(217 119 6)">{{ __('Found on opening') }}</td><td class="num" style="color: rgb(217 119 6)">{{ $fmt($s->found_cash) }}</td></tr>
+                @endif
                 <tr><td>{{ __('Cash sales') }}</td><td class="num">{{ $fmt($sum['cash_sales']) }}</td></tr>
                 <tr><td>{{ __('Other cash received') }}</td><td class="num">{{ $fmt($sum['cash_received_other']) }}</td></tr>
                 <tr><td>{{ __('Cash refunds') }}</td><td class="num">-{{ $fmt($sum['cash_refunds']) }}</td></tr>
                 <tr><td>{{ __('Other cash paid out') }}</td><td class="num">-{{ $fmt($sum['cash_paid_other']) }}</td></tr>
+                @if ((float) $sum['handed_over'] > 0)
+                    <tr><td>{{ __('Handed to the accountant') }}</td><td class="num">-{{ $fmt($sum['handed_over']) }}</td></tr>
+                @endif
                 <tr><td>{{ __('Cash in') }}</td><td class="num">{{ $fmt($sum['cash_in']) }}</td></tr>
                 <tr><td>{{ __('Cash out') }}</td><td class="num">-{{ $fmt($sum['cash_out']) }}</td></tr>
                 @php($expected = $s->expected_cash !== null ? $s->expected_cash : $sum['expected_cash'])
@@ -55,18 +61,13 @@
             </table>
         </x-filament::section>
     </div>
-    @if ($s->received_at || $s->awaitsReceipt())
+    @if ($s->handover || $s->awaitsReceipt())
         <x-filament::section :heading="__('Cash receipt')">
-            @if ($s->received_at)
+            @if ($h = $s->handover)
                 <table class="cs-table">
-                    <tr><td>{{ __('Received by') }}</td><td>{{ $s->receiver?->name ?? '—' }} — {{ $s->received_at->format('Y-m-d H:i') }}</td></tr>
-                    <tr><td>{{ __('Amount received') }}</td><td class="num">{{ $fmt($s->received_amount) }}@if ($s->receivedAccount) → {{ $s->receivedAccount->name }}@endif @if ($s->receiptTransfer) ({{ $s->receiptTransfer->number }})@endif</td></tr>
-                    <tr><td>{{ __('Float left in the drawer') }}</td><td class="num">{{ $fmt($s->kept_float) }}</td></tr>
-                    @php($short = (float) \App\Domain\CashManagement\Actions\ReceiveShiftCash::shortfall($s))
-                    @if ($short != 0)
-                        <tr class="cs-strong"><td>{{ __('Not accounted for at receipt') }}</td><td class="num" style="color: rgb(220 38 38)">{{ $fmt($short) }}</td></tr>
-                    @endif
-                    @if ($s->received_note)<tr><td>{{ __('Note') }}</td><td>{{ $s->received_note }}</td></tr>@endif
+                    <tr><td>{{ __('Received by') }}</td><td>{{ $h->receiver?->name ?? '—' }} — {{ $h->received_at->format('Y-m-d H:i') }}
+                        (<a class="text-primary-600 hover:underline" href="{{ \App\Filament\Admin\Resources\CashHandovers\CashHandoverResource::getUrl('view', ['record' => $h]) }}">#{{ $h->id }}</a>)</td></tr>
+                    <tr><td>{{ __('Amount received') }}</td><td class="num">{{ $fmt($h->amount) }}@if ($h->toAccount) → {{ $h->toAccount->name }}@endif</td></tr>
                 </table>
             @else
                 <p style="color: rgb(217 119 6); font-weight: 600">{{ __('The cash of this shift has not been received yet.') }}</p>

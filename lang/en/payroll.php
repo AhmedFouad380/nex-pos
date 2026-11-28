@@ -8,6 +8,9 @@ return [
     'legacy_advance_part_note' => 'From the old system: what is left of payment voucher :number (:amount).',
     'advance_repayment' => 'Repayment of advance :number',
     'errors' => [
+        'salary_not_set' => 'The salary of :name is not set yet; set their base salary first, the advance limit is a share of it.',
+        'own_salary_not_set' => 'The manager has not set your salary yet, so you cannot ask for an advance. Ask them to set it.',
+        'advance_over_limit' => 'Advances of :name this month are limited to :limit (:percent% of the salary); taken :taken, available :available.',
         'own_request' => 'You cannot decide on your own advance request.',
         'not_employee' => 'This contact is not an employee.',
         'advance_voided' => 'This advance is voided.',

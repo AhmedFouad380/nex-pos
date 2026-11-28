@@ -224,6 +224,10 @@
         display: flex; flex-direction: column; gap: 0.9rem; box-shadow: 0 20px 40px -24px rgb(0 0 0 / 0.35); }
     .dark .pos-open-shift { background: #111827; border-color: #374151; }
     .pos-open-branch { font-size: 1.15rem; font-weight: 700; margin: 0.25rem 0 0.5rem; }
+    .pos-carry { display: grid; gap: 0.5rem; }
+    .pos-carry p { margin: 0; display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+    .pos-carry-amount { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+    .pos-check { display: flex; gap: 0.5rem; align-items: center; flex-direction: row !important; }
     .pos-link { display: inline-block; margin-top: 0.35rem; font-weight: 700; color: var(--primary-600); text-decoration: underline; }
     .pos-branch { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 700; color: var(--primary-700); white-space: nowrap; }
     .dark .pos-branch { color: var(--primary-300); }

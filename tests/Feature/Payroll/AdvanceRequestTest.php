@@ -1,11 +1,14 @@
 <?php
 
+use App\Domain\Finance\Models\Account;
 use App\Domain\Foundation\Models\Location;
 use App\Domain\Payroll\Actions\AdvanceRequestWorkflow;
+use App\Domain\Payroll\Actions\GiveAdvance;
 use App\Domain\Payroll\Actions\LinkUserToEmployee;
 use App\Domain\Payroll\Enums\AdvanceRequestStatus;
 use App\Domain\Payroll\Models\AdvanceRequest;
 use App\Domain\Payroll\Models\EmployeeAdvance;
+use App\Domain\Payroll\Services\AdvanceLimit;
 use App\Filament\Admin\Resources\AdvanceRequests\Pages\ManageAdvanceRequests;
 use App\Filament\Admin\Resources\Settings\Pages\ManageUsers;
 use App\Filament\Pos\Pages\PointOfSale;
@@ -28,7 +31,7 @@ beforeEach(function () {
 it('runs a request from the cash register to approval and payment', function () {
     Filament::setCurrentPanel('pos');
     $this->actingAs($this->cashier);
-    openSession($this->cashier);
+    openSession($this->cashier, 10000);
     $page = livewire(PointOfSale::class);
     expect($page->instance()->bootstrap()['can']['requestAdvance'])->toBeTrue();
 
@@ -119,4 +122,41 @@ it('shows the advance button to a cashier not linked to an employee, with a note
     $employee = makeEmployee('3000');
     livewire(ManageUsers::class)->callTableAction('linkEmployee', $other, ['contact_id' => $employee->id])->assertHasNoTableActionErrors();
     expect($other->refresh()->employeeProfile->contact_id)->toBe($employee->id);
+});
+
+it('limits the advances of a month to a share of the base salary: the general 50% or the employee own', function () {
+    $this->actingAs($this->admin);
+    $give = fn (string $amount, $date = null) => app(GiveAdvance::class)->handle(['contact_id' => $this->employee->id,
+        'location_id' => Location::query()->firstOrFail()->id, 'amount' => $amount, 'payment_method_id' => cashMethodId(),
+        'account_id' => Account::query()->where('sub_type', 'bank')->value('id') ?? null, 'advance_date' => $date ?? now()]);
+    openSession($this->admin, 100000);
+
+    $give('2000'); // salary 6000: 3000 a month
+    expect(fn () => $give('1500'))->toThrow(DomainException::class, 'والمتاح 1,000.00');
+    $give('1000');
+    $give('500', now()->addMonthNoOverflow()); // a new month, a new limit
+
+    $this->employee->employeeProfile->update(['advance_limit_percent' => 60]); // their own: 3600
+    $give('600');
+    expect(app(AdvanceLimit::class)->for($this->employee->refresh(), now())['available']->isZero())->toBeTrue();
+
+    // an approved request counts until it is paid, and is not counted twice when paid
+    $this->employee->employeeProfile->update(['advance_limit_percent' => 80]); // 4800: 1200 left
+    $workflow = app(AdvanceRequestWorkflow::class);
+    $request = $workflow->request($this->admin, $this->employee, 1000);
+    $workflow->approve($request, $this->admin);
+    expect(fn () => $give('300'))->toThrow(DomainException::class);
+    $workflow->pay($request->refresh(), cashMethodId(), Location::query()->firstOrFail()->id);
+    expect(AdvanceRequest::query()->find($request->id)->status)->toBe(AdvanceRequestStatus::Paid);
+});
+
+it('gives no advance without a base salary, and says so to the employee asking for one', function () {
+    $this->employee->employeeProfile->update(['base_salary' => 0]);
+    Filament::setCurrentPanel('pos');
+    $this->actingAs($this->cashier);
+    openSession($this->cashier, 10000);
+    $page = livewire(PointOfSale::class);
+
+    expect($page->instance()->myAdvanceLimit()['limit'])->toBeNull()
+        ->and($page->instance()->requestAdvance(100)['error'] ?? null)->toBe(__('payroll.errors.own_salary_not_set'));
 });

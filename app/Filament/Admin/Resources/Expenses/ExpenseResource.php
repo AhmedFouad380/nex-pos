@@ -11,6 +11,7 @@ use App\Domain\Shared\Enums\PaymentStatus;
 use App\Filament\Admin\Resources\Expenses\Pages\CreateExpense;
 use App\Filament\Admin\Resources\Expenses\Pages\ListExpenses;
 use App\Filament\Admin\Resources\Expenses\Pages\ViewExpense;
+use App\Filament\Admin\Support\PaymentActions;
 use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\Concerns\HasNavigationCount;
 use App\Filament\Concerns\ScopesToUserLocations;
@@ -28,6 +29,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Summarizers\Sum;
@@ -72,11 +74,17 @@ class ExpenseResource extends Resource
         };
     }
 
+    public static function branchOf(Get $get): ?int
+    {
+        return filled($get('location_id')) ? (int) $get('location_id') : null;
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
             Section::make()->columnSpanFull()->columns(3)->schema([
                 Select::make('location_id')->label(__('Location'))->options(fn () => self::userLocationOptions())
+                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', PaymentActions::defaultBox($get, self::branchOf(...))))
                     ->default(fn () => array_key_first(self::userLocationOptions()))->required(),
                 Select::make('expense_category_id')->label(__('Expense category'))
                     ->options(fn () => ExpenseCategory::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
@@ -91,7 +99,9 @@ class ExpenseResource extends Resource
                 Select::make('payment_method_id')->label(__('Payment method'))
                     ->options(fn () => PaymentMethod::query()->where('is_active', true)->where('type', '!=', PaymentMethodType::Advance)->orderBy('sort')->pluck('name', 'id'))
                     ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id'))
-                    ->required(fn (Get $get) => (bool) $get('pay_now'))->visible(fn (Get $get) => (bool) $get('pay_now')),
+                    ->required(fn (Get $get) => (bool) $get('pay_now'))->visible(fn (Get $get) => (bool) $get('pay_now'))
+                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', PaymentActions::defaultBox($get, self::branchOf(...)))),
+                PaymentActions::boxField(self::branchOf(...))->visible(fn (Get $get) => (bool) $get('pay_now')),
                 TextInput::make('paid_amount')->label(__('Amount paid'))->numeric()->minValue(0.01)
                     ->placeholder(__('Full amount'))->visible(fn (Get $get) => (bool) $get('pay_now')),
             ]),

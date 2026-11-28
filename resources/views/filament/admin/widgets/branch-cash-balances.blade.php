@@ -34,9 +34,9 @@
                                 @endif
                             </td>
                             <td class="py-2">
-                                @if ($row['pending'] > 0)
-                                    <a href="{{ $shifts::getUrl('index', ['tableFilters' => ['awaiting_receipt' => ['isActive' => true]]]) }}">
-                                        <x-filament::badge color="warning">{{ $row['pending'] }} · {{ number_format($row['pending_cash'], 2) }}</x-filament::badge>
+                                @if ($row['pending'] > 0 || $row['shift'])
+                                    <a href="{{ \App\Filament\Admin\Resources\CashHandovers\CashHandoverResource::getUrl('receive', ['location' => $row['location']->id]) }}">
+                                        <x-filament::badge color="warning">{{ $row['pending'] }} · {{ __('in the drawer') }} {{ number_format($row['pending_cash'], 2) }}</x-filament::badge>
                                     </a>
                                 @else
                                     <span class="text-gray-400">—</span>

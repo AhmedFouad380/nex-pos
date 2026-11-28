@@ -7,6 +7,7 @@ use App\Domain\CashManagement\Actions\OpenCashSession;
 use App\Domain\CashManagement\Actions\RecordCashMovement;
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CashManagement\Services\BranchDrawer;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\Catalog\Enums\ProductType;
@@ -24,6 +25,7 @@ use App\Domain\Foundation\Models\Location;
 use App\Domain\Inventory\Models\StockLevel;
 use App\Domain\Payroll\Actions\AdvanceRequestWorkflow;
 use App\Domain\Payroll\Models\AdvanceRequest;
+use App\Domain\Payroll\Services\AdvanceLimit;
 use App\Domain\Sales\Actions\DeleteSaleDraft;
 use App\Domain\Sales\Actions\SaveSale;
 use App\Domain\Sales\Data\SaleData;
@@ -221,12 +223,15 @@ class PointOfSale extends Page
      * The branches the user may open a shift in — the branch is the cash drawer. A branch whose shift is still open
      * (another cashier) says by whom and since when.
      *
-     * @return array<int, array{name: string, busy: ?string, since: ?string, session_id: ?int}>
+     * With "carry", the drawer the last shift left there: the next shift opens with it (the cashier does not type it).
+     *
+     * @return array<int, array{name: string, busy: ?string, since: ?string, session_id: ?int, carry: ?array{amount: float, from: string, shift: int}}>
      */
     public function shiftBranches(): array
     {
         $open = CashSession::query()->with(['user', 'cashRegister'])->where('status', CashSessionStatus::Open)->get()
             ->keyBy(fn (CashSession $s) => $s->cashRegister->location_id);
+        $cash = app(BranchCash::class);
 
         return $this->user()->accessibleLocations()->where('is_active', true)->orderBy('name')->get()
             ->mapWithKeys(fn (Location $location) => [$location->id => [
@@ -234,10 +239,12 @@ class PointOfSale extends Page
                 'busy' => $open->has($location->id) ? ($open[$location->id]->user->name ?? '—') : null,
                 'since' => $open->has($location->id) ? $open[$location->id]->opened_at->format('Y-m-d H:i') : null,
                 'session_id' => $open->has($location->id) ? $open[$location->id]->id : null,
+                'carry' => ! $open->has($location->id) && ($carry = $cash->carryOver($location->id))
+                    ? ['amount' => (float) $carry['amount'], 'from' => $carry['session']->user->name ?? '—', 'shift' => $carry['session']->id] : null,
             ]])->all();
     }
 
-    public function openShift(int $locationId, float $openingFloat = 0): array
+    public function openShift(int $locationId, float $openingFloat = 0, ?float $found = null): array
     {
         // said on the screen, not a bare 403 the cashier can't read
         if (! $this->user()->can('cash_register.open')) {
@@ -247,8 +254,8 @@ class PointOfSale extends Page
             return ['error' => __('cash.errors.branch_not_allowed')];
         }
 
-        return $this->attempt(function () use ($locationId, $openingFloat) {
-            $session = app(OpenCashSession::class)->handle(app(BranchDrawer::class)->for($locationId), $this->user(), max(0, $openingFloat));
+        return $this->attempt(function () use ($locationId, $openingFloat, $found) {
+            $session = app(OpenCashSession::class)->handle(app(BranchDrawer::class)->for($locationId), $this->user(), max(0, $openingFloat), $found);
             $this->sessionId = $session->id;
 
             return ['reload' => true];
@@ -414,6 +421,20 @@ class PointOfSale extends Page
 
             return ['ok' => true];
         });
+    }
+
+    /** @return array{limit: ?float, taken: float, available: ?float} the cashier's own advance limit this month (limit null: salary not set) */
+    #[Renderless]
+    public function myAdvanceLimit(): array
+    {
+        $employee = $this->user()->employeeProfile?->contact;
+        if ($employee === null) {
+            return ['limit' => null, 'taken' => 0.0, 'available' => null];
+        }
+        $f = app(AdvanceLimit::class)->for($employee, now());
+
+        return ['limit' => $f['limit'] ? (float) (string) $f['limit'] : null, 'taken' => (float) (string) $f['taken'],
+            'available' => $f['available'] ? (float) (string) $f['available'] : null];
     }
 
     /** @return list<array{amount: float, status: string, color: string, at: ?string, note: ?string}> the cashier's own latest requests */

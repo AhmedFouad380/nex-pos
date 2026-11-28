@@ -92,6 +92,38 @@ final class BranchCash
         return $map;
     }
 
+    /**
+     * What the next shift of a branch opens with: the drawer as the last shift closed it — its counted cash, or the
+     * float left by a receipt taken after it. Null for a branch without shifts in this system yet.
+     *
+     * @return array{amount: string, session: CashSession}|null
+     */
+    public function carryOver(int $locationId): ?array
+    {
+        $last = CashSession::query()->where('status', CashSessionStatus::Closed)->notImported()
+            ->whereHas('cashRegister', fn ($query) => $query->where('location_id', $locationId))
+            ->with(['user', 'handover'])->latest('closed_at')->latest('id')->first();
+        if ($last === null) {
+            return null;
+        }
+        $handover = $last->handover;
+        $amount = $handover && $handover->voided_at === null && $handover->cash_session_id === null
+            ? $handover->kept_float   // taken after this shift closed: the float stayed
+            : $last->counted_cash;
+
+        return ['amount' => Decimal::toDb($amount ?? 0), 'session' => $last];
+    }
+
+    /** What the branch drawer should hold now: the open shift's expected cash, else what the last shift left. */
+    public function drawerNow(int $locationId): BigDecimal
+    {
+        if ($open = $this->openShift($locationId)) {
+            return app(CashSessionSummary::class)->expectedCash($open);
+        }
+
+        return Decimal::of($this->carryOver($locationId)['amount'] ?? 0);
+    }
+
     public function openShift(int $locationId): ?CashSession
     {
         return CashSession::query()->where('status', CashSessionStatus::Open)

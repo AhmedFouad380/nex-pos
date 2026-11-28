@@ -48,7 +48,7 @@ class BranchCashBalances extends Widget
         $pending = CashSession::query()->awaitingReceipt()
             ->join('cash_registers', 'cash_registers.id', '=', 'cash_sessions.cash_register_id')
             ->groupBy('cash_registers.location_id')
-            ->selectRaw('cash_registers.location_id, count(*) as n, coalesce(sum(counted_cash), 0) as cash')->get()->keyBy('location_id');
+            ->selectRaw('cash_registers.location_id, count(*) as n')->pluck('n', 'location_id');
 
         $rows = [];
         foreach ($locations as $location) {
@@ -60,8 +60,9 @@ class BranchCashBalances extends Widget
                 'balance' => $box ? (float) (string) $balances[$box] : 0.0,
                 'shift' => $shift,
                 'expected' => $shift ? (float) app(CashSessionSummary::class)->summarize($shift)['expected_cash'] : null,
-                'pending' => (int) ($pending[$location->id]->n ?? 0),
-                'pending_cash' => (float) ($pending[$location->id]->cash ?? 0),
+                'pending' => (int) ($pending[$location->id] ?? 0),
+                // the drawer holds the last count (each shift opens with the one before), not the sum of the counts
+                'pending_cash' => ($pending[$location->id] ?? 0) || $shift ? (float) (string) $cash->drawerNow($location->id) : 0.0,
             ];
         }
         // a box shared by several branches counts once in the total

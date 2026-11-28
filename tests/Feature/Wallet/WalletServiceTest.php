@@ -95,14 +95,14 @@ it('needs an open shift, and the permission to change the commission', function 
     $cashier->assignRole('cashier');
     $cashier->locations()->attach($this->location->id);
     $this->actingAs($cashier);
-    openSession($cashier);
+    openSession($cashier, 5000);
     expect(fn () => app(ConfirmWalletTransaction::class)->handle($tx, WalletTarget::Service, 0, $cashier, commission: 5))
         ->toThrow(DomainException::class, __('wallet.errors.not_allowed'));
     expect(app(ConfirmWalletTransaction::class)->handle($tx, WalletTarget::Service, 0, $cashier)->commission)->toBe('20.0000');
 });
 
 it('confirms the service from the screen and manages the branch rates', function () {
-    openSession();
+    openSession(float: 5000);
     $tx = ($this->ingest)(SVC_IN);
 
     livewire(ViewWalletTransaction::class, ['record' => $tx->id])

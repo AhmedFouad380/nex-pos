@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Domain\CashManagement\Models\CashDenomination;
+use App\Domain\CashManagement\Models\CashHandover;
 use App\Domain\CashManagement\Models\CashMovement;
 use App\Domain\CashManagement\Models\CashRegister;
 use App\Domain\CashManagement\Models\CashSession;
@@ -115,6 +116,7 @@ final class MorphMap
             'cash_movement' => CashMovement::class,
             'cash_register' => CashRegister::class,
             'cash_session' => CashSession::class,
+            'cash_handover' => CashHandover::class,
             'category' => Category::class,
             'combo_item' => ComboItem::class,
             'contact_opening_balance' => ContactOpeningBalance::class,

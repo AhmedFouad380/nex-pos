@@ -49,7 +49,7 @@ it('posts a purchase, a cash sale and its cost, and reverses the sale when voide
     makePurchase($this->supplier, [[$this->tea, 10, 6]]);
     expect(accountBalance(Role::Inventory))->toBe(60.0)->and(accountBalance(Role::Payable))->toBe(-60.0);
 
-    $session = openSession();
+    $session = openSession(null, 100000);
     $sale = sell([[$this->tea, 2]], [cash(20)], ['cashSessionId' => $session->id]);
 
     expect(accountBalance(Role::Cash))->toBe(20.0)
@@ -77,7 +77,7 @@ it('keeps a pending purchase in goods in transit until it is received', function
 
 it('posts sale and purchase returns with their stock', function () {
     $purchase = makePurchase($this->supplier, [[$this->tea, 10, 6]]);
-    $session = openSession();
+    $session = openSession(null, 100000);
     $sale = sell([[$this->tea, 3]], [cash(30)], ['cashSessionId' => $session->id]);
 
     app(CreateSaleReturn::class)->handle($sale, [['sale_item_id' => $sale->items()->value('id'), 'qty' => 1]], cashMethodId(), $session->id);
@@ -154,7 +154,7 @@ it('posts opening balances, account discounts, opening stock and a cash shortage
 
 it('rebuilds the same ledger from the documents', function () {
     makePurchase($this->supplier, [[$this->tea, 10, 6]]);
-    $session = openSession();
+    $session = openSession(null, 100000);
     $sale = sell([[$this->tea, 2]], [cash(20)], ['cashSessionId' => $session->id]);
     sell([[$this->tea, 1]], [cash(10)], ['cashSessionId' => $session->id]);
     app(VoidPayment::class)->handle($sale->allocations()->firstOrFail()->payment, 'x');
@@ -172,7 +172,7 @@ it('rebuilds the same ledger from the documents', function () {
 
 it('builds account ledgers and a balanced trial balance', function () {
     makePurchase($this->supplier, [[$this->tea, 10, 6]]);
-    $session = openSession();
+    $session = openSession(null, 100000);
     sell([[$this->tea, 2]], [cash(20)], ['cashSessionId' => $session->id]);
 
     $cash = Account::query()->findOrFail(($this->id)(Role::Cash));

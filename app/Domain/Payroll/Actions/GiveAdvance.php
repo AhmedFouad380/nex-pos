@@ -10,11 +10,13 @@ use App\Domain\Finance\Enums\PaymentDirection;
 use App\Domain\Foundation\Services\DocumentNumberGenerator;
 use App\Domain\Payroll\Enums\AdvanceStatus;
 use App\Domain\Payroll\Models\EmployeeAdvance;
+use App\Domain\Payroll\Services\AdvanceLimit;
 use App\Domain\Shared\Enums\DocumentType;
 use App\Support\Decimal;
 use App\Support\DomainException;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,7 +33,7 @@ final class GiveAdvance
     /**
      * @param  array{contact_id: int, location_id: int, amount: string|int|float, payment_method_id: int,
      *     installment_amount?: string|int|float|null, advance_date?: ?CarbonInterface, account_id?: ?int,
-     *     cash_session_id?: ?int, note?: ?string}  $data
+     *     cash_session_id?: ?int, note?: ?string, advance_request_id?: ?int}  $data  advance_request_id: the approved request being paid (not counted twice in the monthly limit)
      */
     public function handle(array $data): EmployeeAdvance
     {
@@ -48,6 +50,7 @@ final class GiveAdvance
             throw new DomainException(__('payroll.errors.not_employee'));
         }
         $date = $data['advance_date'] ?? now();
+        app(AdvanceLimit::class)->assert($employee, Decimal::toDb($amount), Carbon::parse($date), $data['advance_request_id'] ?? null);
 
         return DB::transaction(function () use ($data, $amount, $installment, $employee, $date) {
             $number = $this->numbers->next(DocumentType::EmployeeAdvance, $data['location_id']);

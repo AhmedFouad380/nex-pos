@@ -7,6 +7,7 @@ use App\Domain\CRM\Models\Contact;
 use App\Domain\Payroll\Enums\AdvanceRequestStatus;
 use App\Domain\Payroll\Models\AdvanceRequest;
 use App\Domain\Payroll\Models\EmployeeAdvance;
+use App\Domain\Payroll\Services\AdvanceLimit;
 use App\Domain\Payroll\Services\AdvanceRequestNotifier;
 use App\Models\User;
 use App\Support\Decimal;
@@ -32,6 +33,7 @@ final class AdvanceRequestWorkflow
         if (AdvanceRequest::query()->where('contact_id', $employee->id)->where('status', AdvanceRequestStatus::Pending)->exists()) {
             throw new DomainException(__('payroll.errors.request_pending'));
         }
+        app(AdvanceLimit::class)->assert($employee->loadMissing('employeeProfile'), $amount, now(), self: $by->employeeProfile?->contact_id === $employee->id);
 
         $request = AdvanceRequest::query()->create([
             'contact_id' => $employee->id,
@@ -54,6 +56,7 @@ final class AdvanceRequestWorkflow
         $amount = filled($amount) ? $amount : (string) $request->amount;
         $installment = filled($installment) ? $installment : ($request->installment_amount !== null ? (string) $request->installment_amount : null);
         $this->assertAmounts($amount, $installment);
+        app(AdvanceLimit::class)->assert($request->contact()->firstOrFail(), $amount, now(), $request->id);
 
         $request->update([
             'status' => AdvanceRequestStatus::Approved,
@@ -101,6 +104,7 @@ final class AdvanceRequestWorkflow
                 'advance_date' => $date ?? now(),
                 'cash_session_id' => $cashSessionId,
                 'note' => $request->reason,
+                'advance_request_id' => $request->id,
             ]);
             $request->update(['status' => AdvanceRequestStatus::Paid, 'employee_advance_id' => $advance->id]);
             rescue(fn () => $this->notifier->paid($request));

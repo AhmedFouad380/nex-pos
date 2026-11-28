@@ -9,6 +9,7 @@ use App\Filament\Admin\Resources\PaymentVouchers\PaymentVoucherResource;
 use App\Filament\Admin\Resources\ReceiptVouchers\ReceiptVoucherResource;
 use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\NavigationGroup;
+use App\Filament\Support\AccountOptions;
 use App\Filament\Support\UserLocations;
 use App\Support\DocumentNumber;
 use Filament\Actions\Action;
@@ -131,6 +132,7 @@ abstract class VoucherResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('payment_method_id')->label(__('Payment method'))->relationship('paymentMethod', 'name'),
+                SelectFilter::make('account_id')->label(__('Cash box'))->searchable()->options(fn () => AccountOptions::money()),
                 SelectFilter::make('contact_id')->label(__('Contact'))->searchable()
                     ->getSearchResultsUsing(fn (string $search) => Contact::query()->where('name', 'like', "%{$search}%")->limit(50)->pluck('name', 'id'))
                     ->options(fn () => Contact::query()->limit(50)->pluck('name', 'id')),

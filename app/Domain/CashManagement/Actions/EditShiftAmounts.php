@@ -23,7 +23,7 @@ final class EditShiftAmounts
     public function handle(CashSession $session, string|int|float $openingFloat, string|int|float|null $counted, string $reason,
         string|int|float|null $expected = null): CashSession
     {
-        if ($session->received_at !== null) {
+        if ($session->cash_handover_id !== null) {
             throw new DomainException(__('cash.errors.edit_after_receipt'));
         }
         $opening = Decimal::of($openingFloat);
@@ -56,6 +56,9 @@ final class EditShiftAmounts
             $session->update($attributes);
             if ($closed) {
                 app(Posting::class)->sync($session);
+                // the shift opened from this one carries the corrected count, while it is still open
+                CashSession::query()->where('previous_session_id', $session->id)->where('status', CashSessionStatus::Open)
+                    ->update(['opening_float' => Decimal::toDb($counted)]);
             }
 
             return $session;

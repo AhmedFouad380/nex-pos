@@ -32,10 +32,10 @@ class ViewExpense extends ViewRecord
             Action::make('pay')->label(__('Add payment'))->icon('heroicon-o-banknotes')->color('success')
                 ->visible(fn (Expense $record) => $record->voided_at === null && Decimal::of($record->due_total)->isPositive()
                     && auth()->user()?->can('payments.create'))
-                ->schema(fn (Expense $record) => PaymentActions::fields(fn () => (float) $record->due_total))
+                ->schema(fn (Expense $record) => PaymentActions::fields(fn () => (float) $record->due_total, fn () => $record->location_id))
                 ->action(function (Expense $record, array $data) {
                     DomainGuard::run(fn () => app(CreateExpense::class)->pay($record, (int) $data['payment_method_id'],
-                        (string) min((float) $data['amount'], (float) $record->due_total), null, Carbon::parse($data['paid_at'] ?? now())));
+                        (string) min((float) $data['amount'], (float) $record->due_total), PaymentActions::chosenBox($data), Carbon::parse($data['paid_at'] ?? now())));
                     Notification::make()->success()->title(__('Saved'))->send();
                     $this->refreshRecord();
                 }),

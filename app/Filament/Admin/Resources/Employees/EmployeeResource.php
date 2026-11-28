@@ -6,10 +6,12 @@ use App\Domain\CRM\Enums\ContactType;
 use App\Domain\CRM\Models\Contact;
 use App\Domain\Payroll\Enums\EmployeeStatus;
 use App\Domain\Payroll\Services\AdvanceBalances;
+use App\Domain\Payroll\Services\AdvanceLimit;
 use App\Filament\Admin\Support\ContactResource;
 use App\Filament\NavigationGroup;
 use App\Filament\Support\UserLocations;
 use App\Models\User;
+use App\Settings\PayrollSettings;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -60,6 +62,9 @@ class EmployeeResource extends ContactResource
                 TextInput::make('base_salary')->label(__('Monthly salary'))->numeric()->minValue(0)->default(0)->required(),
                 TextInput::make('fixed_allowances')->label(__('Fixed monthly allowances'))->numeric()->minValue(0)->default(0)
                     ->helperText(__('Transport, meals… added to every payroll.')),
+                TextInput::make('advance_limit_percent')->label(__('Monthly advance limit %'))->numeric()->minValue(0)->maxValue(100)->suffix('%')
+                    ->helperText(fn () => __('Of the base salary. Leave empty for the general limit (:percent%).',
+                        ['percent' => rtrim(rtrim(number_format((float) app(PayrollSettings::class)->advance_limit_percent, 2), '0'), '.')])),
                 DatePicker::make('hire_date')->label(__('Hire date')),
                 DatePicker::make('end_date')->label(__('End date')),
                 TextInput::make('national_id')->label(__('National ID'))->maxLength(30),
@@ -79,6 +84,14 @@ class EmployeeResource extends ContactResource
                 TextEntry::make('employeeProfile.hire_date')->label(__('Hire date'))->date()->placeholder('—'),
                 TextEntry::make('employeeProfile.base_salary')->label(__('Monthly salary'))->numeric(2)->placeholder('—'),
                 TextEntry::make('employeeProfile.fixed_allowances')->label(__('Fixed monthly allowances'))->numeric(2)->placeholder('—'),
+                TextEntry::make('advance_limit')->label(__('Advances this month'))
+                    ->state(function (Contact $record) {
+                        $f = app(AdvanceLimit::class)->for($record, now());
+
+                        return $f['limit'] === null ? __('Salary not set: no advances')
+                            : __(':taken of :limit (available :available)', ['taken' => number_format((float) (string) $f['taken'], 2),
+                                'limit' => number_format((float) (string) $f['limit'], 2), 'available' => number_format((float) (string) $f['available'], 2)]);
+                    }),
                 TextEntry::make('open_advances')->label(__('Open advances'))
                     ->state(fn (Contact $record) => (string) app(AdvanceBalances::class)->openTotal($record))->numeric(2)
                     ->color(fn ($state) => (float) $state > 0 ? 'warning' : null),

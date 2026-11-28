@@ -2,12 +2,15 @@
 
 namespace App\Filament\Admin\Support;
 
+use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CRM\Enums\ContactType;
 use App\Domain\CRM\Models\Contact;
 use App\Domain\Finance\Actions\RecordPayment;
 use App\Domain\Finance\Data\PaymentData;
+use App\Domain\Finance\Enums\AccountSubType;
 use App\Domain\Finance\Enums\PaymentDirection;
 use App\Domain\Finance\Enums\PaymentMethodType;
+use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\PaymentMethod;
 use App\Filament\Support\AccountOptions;
 use App\Filament\Support\UserLocations;
@@ -32,8 +35,12 @@ use Illuminate\Support\Carbon;
 /** "Record payment" modal used on contacts (auto-allocate) and on documents (allocate to that document). */
 final class PaymentActions
 {
-    /** Shared payment fields (method, amount, date, references). */
-    public static function fields(?Closure $defaultAmount = null): array
+    /**
+     * Shared payment fields (method, amount, box, date, references).
+     *
+     * @param  ?Closure(Get): ?int  $location  the branch the money is paid at (its box is the default)
+     */
+    public static function fields(?Closure $defaultAmount = null, ?Closure $location = null): array
     {
         return [
             Grid::make(2)->schema([
@@ -41,7 +48,9 @@ final class PaymentActions
                     ->default($defaultAmount),
                 Select::make('payment_method_id')->label(__('Payment method'))->required()->live()
                     ->options(fn () => PaymentMethod::query()->where('is_active', true)->where('type', '!=', PaymentMethodType::Advance)->orderBy('sort')->pluck('name', 'id'))
-                    ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id')),
+                    ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id'))
+                    ->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', self::defaultBox($get, $location))),
+                self::boxField($location),
                 DateTimePicker::make('paid_at')->label(__('Date'))->default(now())->required(),
                 TextInput::make('reference')->label(__('Reference'))->maxLength(100),
                 TextInput::make('cheque_number')->label(__('Cheque number'))->maxLength(60)
@@ -53,6 +62,60 @@ final class PaymentActions
             ]),
             Textarea::make('note')->label(__('Note'))->rows(2),
         ];
+    }
+
+    /**
+     * الخزنة: where the money comes from / goes to — the branch box for the chosen branch and method (its shift and
+     * drawer rules apply), or another box such as the accountant's custody, chosen by whoever may close other people's
+     * shifts. For anyone else it stays on the branch box.
+     *
+     * @param  ?Closure(Get): ?int  $location
+     */
+    public static function boxField(?Closure $location = null): Select
+    {
+        return Select::make('account_id')->label(__('Cash box'))->searchable()
+            ->options(fn () => AccountOptions::money())
+            ->default(fn (Get $get) => self::defaultBox($get, $location))
+            ->disabled(fn () => ! self::mayChooseBox())
+            ->live()
+            ->helperText(function (Get $get) {
+                $id = $get('account_id');
+                if (! filled($id)) {
+                    return null;
+                }
+                $balance = app(BranchCash::class)->balances([(int) $id])[(int) $id];
+
+                return __('Box balance').': '.number_format((float) (string) $balance, 2);
+            });
+    }
+
+    /** @param ?Closure(Get): ?int $location */
+    public static function defaultBox(Get $get, ?Closure $location): ?int
+    {
+        $method = filled($get('payment_method_id')) ? PaymentMethod::query()->find($get('payment_method_id')) : null;
+        if ($method === null) {
+            return null;
+        }
+        $branch = $location ? $location($get) : null;
+
+        return rescue(fn () => app(RecordPayment::class)->accountFor($method, $branch), null, false);
+    }
+
+    public static function mayChooseBox(): bool
+    {
+        return (bool) auth()->user()?->can('cash_register.close_others');
+    }
+
+    /** The box chosen in the form, when the user may choose one and it is a box (cash / bank); else the default. */
+    public static function chosenBox(array $data): ?int
+    {
+        $id = $data['account_id'] ?? null;
+        if (! self::mayChooseBox() || ! filled($id)) {
+            return null;
+        }
+
+        return Account::query()->whereKey($id)->where('is_postable', true)->whereIn('sub_type', [AccountSubType::Cash, AccountSubType::Bank])->exists()
+            ? (int) $id : null;
     }
 
     /** On a contact page: money in from / out to the contact, spread over open documents oldest-first. */
@@ -78,7 +141,7 @@ final class PaymentActions
             ->label(__('Add payment'))->icon('heroicon-o-banknotes')->color('success')
             ->visible(fn (Model $record) => $record->getAttribute('voided_at') === null
                 && Decimal::of($record->getAttribute('due_total'))->isPositive() && auth()->user()?->can($permission))
-            ->schema(fn (Model $record) => self::fields(fn () => (float) $record->getAttribute('due_total')))
+            ->schema(fn (Model $record) => self::fields(fn () => (float) $record->getAttribute('due_total'), fn () => $locationId($record)))
             ->action(fn (Model $record, array $data) => self::record($direction, $contactId($record), $locationId($record), $data,
                 [[$record, (string) min((float) $data['amount'], (float) $record->getAttribute('due_total'))]]));
     }
@@ -97,6 +160,7 @@ final class PaymentActions
                 allocations: $allocations,
                 autoAllocate: $auto,
                 counterAccountId: $counterAccountId,
+                accountId: self::chosenBox($data),
                 reference: $data['reference'] ?? null,
                 chequeNumber: $data['cheque_number'] ?? null,
                 chequeDate: $data['cheque_date'] ?? null,
@@ -163,9 +227,10 @@ final class PaymentActions
                         ->options(fn () => AccountOptions::manual())->searchable()->required()
                         ->visible(fn (Get $get) => $get('party') === 'account'),
                     Select::make('location_id')->label(__('Location'))->options(fn () => UserLocations::options())
-                        ->default(fn () => UserLocations::first()),
+                        ->default(fn () => UserLocations::first())->live()
+                        ->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', self::defaultBox($get, fn (Get $get) => $get('location_id')))),
                 ]),
-                ...self::fields(),
+                ...self::fields(location: fn (Get $get) => filled($get('location_id')) ? (int) $get('location_id') : null),
                 Toggle::make('auto_allocate')->label(__('Settle the oldest open invoices automatically'))->default(true)
                     ->helperText(__('Any remainder stays as an advance on the account.'))
                     ->visible(fn (Get $get) => $get('party') !== 'account'),

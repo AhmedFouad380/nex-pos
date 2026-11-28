@@ -11,7 +11,7 @@
         {{-- ============ no open shift: open one ============ --}}
         @php($branches = $this->shiftBranches())
         @php($firstFree = collect($branches)->filter(fn ($b) => $b['busy'] === null)->keys()->first() ?? array_key_first($branches))
-        <div class="pos-open-shift" x-data="{ branch: @js($firstFree), branches: @js($branches), float: 0, error: null, busy: false }">
+        <div class="pos-open-shift" x-data="{ branch: @js($firstFree), branches: @js($branches), float: 0, wrong: false, found: null, error: null, busy: false }">
             <h2>@svg('heroicon-o-lock-open'){{ __('Open a shift') }}</h2>
             @if (count($branches) === 0)
                 <p class="pos-muted">{{ __('You are not assigned to any branch.') }}</p>
@@ -35,12 +35,24 @@
                         @endcan
                     </div>
                 </template>
-                <label x-show="!branches[branch]?.busy">{{ __('Opening cash') }}
+                {{-- the drawer the last shift left: handed over, not typed --}}
+                <template x-if="!branches[branch]?.busy && branches[branch]?.carry">
+                    <div class="pos-carry">
+                        <p><span>{{ __('You receive the drawer from') }} <b x-text="branches[branch].carry.from"></b>:</span>
+                            <b class="pos-carry-amount" x-text="Number(branches[branch].carry.amount).toFixed(2)"></b></p>
+                        <label class="pos-check"><input type="checkbox" x-model="wrong"> {{ __('The amount in the drawer is not right') }}</label>
+                        <label x-show="wrong">{{ __('Amount found in the drawer') }}
+                            <input type="number" min="0" step="0.01" x-model.number="found" class="pos-input">
+                        </label>
+                        <p class="pos-muted" x-show="wrong">{{ __('The opening cash stays what was handed over; the manager is told about the difference.') }}</p>
+                    </div>
+                </template>
+                <label x-show="!branches[branch]?.busy && !branches[branch]?.carry">{{ __('Opening cash') }}
                     <input type="number" min="0" step="0.01" x-model.number="float" class="pos-input">
                 </label>
                 <p class="pos-error" x-show="error" x-text="error"></p>
                 <button class="pos-btn pos-btn-primary pos-btn-lg" :disabled="busy || branches[branch]?.busy" x-show="!branches[branch]?.busy"
-                        @click="busy = true; $wire.openShift(branch, float || 0).then(r => { busy = false; r.error ? error = r.error : window.location.reload() })">
+                        @click="busy = true; $wire.openShift(branch, float || 0, wrong && found !== null && found !== '' ? found : null).then(r => { busy = false; r.error ? error = r.error : window.location.reload() })">
                     {{ __('Open shift') }}
                 </button>
             @endif
@@ -59,7 +71,7 @@
                     discountType: null, discountValue: 0, note: '', editingNumber: null,
                     modal: null, tenders: [], toast: null, busy: false, bumped: null, success: null, clock: '',
                     customerQuery: '', customerResults: [], newCustomer: { name: '', mobile: '' },
-                    parked: [], recent: [], summary: null, closing: { counted: 0, note: '' }, movement: { direction: 'in', amount: 0, reason: '' }, advance: { amount: null, installment: null, reason: '' }, myAdvances: [],
+                    parked: [], recent: [], summary: null, closing: { counted: 0, note: '' }, movement: { direction: 'in', amount: 0, reason: '' }, advance: { amount: null, installment: null, reason: '' }, myAdvances: [], advanceLimit: null,
                     wallet: { pending: [], lines: [], suggested: null }, walletSeen: null, walletCommission: {}, walletLine: {},
 
                     init() {
@@ -263,7 +275,7 @@
 
                     // ---------- shift ----------
                     // ---------- advance request ----------
-                    async showAdvance() { this.myAdvances = await this.$wire.myAdvanceRequests(); this.modal = 'advance'; },
+                    async showAdvance() { [this.myAdvances, this.advanceLimit] = await Promise.all([this.$wire.myAdvanceRequests(), this.$wire.myAdvanceLimit()]); this.modal = 'advance'; },
                     async sendAdvance() {
                         const r = await this.$wire.requestAdvance(Number(this.advance.amount), this.advance.installment ? Number(this.advance.installment) : null, this.advance.reason);
                         if (r.error) return this.flash(r.error, 'error');
@@ -591,6 +603,11 @@
                 <div class="pos-modal" x-show="modal === 'advance'">
                     <h3>{{ __('Request an advance') }}</h3>
                     <p class="pos-error" x-show="!boot.can.advanceLinked">{{ __('Your account is not linked to an employee. Ask a manager to choose you as the system user in your employee record.') }}</p>
+                    <template x-if="boot.can.advanceLinked && advanceLimit">
+                        <p :class="advanceLimit.limit === null ? 'pos-error' : 'pos-muted'"
+                           x-text="advanceLimit.limit === null ? @js(__('payroll.errors.own_salary_not_set'))
+                               : @js(__('Available this month')) + ': ' + money(advanceLimit.available) + ' / ' + money(advanceLimit.limit)"></p>
+                    </template>
                     <input class="pos-input" type="number" min="0" step="any" x-model.number="advance.amount" placeholder="{{ __('Amount') }}">
                     <input class="pos-input" type="number" min="0" step="any" x-model.number="advance.installment" placeholder="{{ __('Monthly installment (optional)') }}">
                     <input class="pos-input" x-model="advance.reason" placeholder="{{ __('Reason') }}">

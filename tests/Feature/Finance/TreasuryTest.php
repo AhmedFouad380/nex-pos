@@ -3,13 +3,17 @@
 use App\Domain\CashManagement\Actions\AdjustBoxToCount;
 use App\Domain\CashManagement\Actions\CloseCashSession;
 use App\Domain\CashManagement\Actions\EditShiftAmounts;
-use App\Domain\CashManagement\Actions\ReceiveShiftCash;
+use App\Domain\CashManagement\Actions\OpenCashSession;
+use App\Domain\CashManagement\Actions\ReceiveBranchCash;
+use App\Domain\CashManagement\Models\CashHandover;
 use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\AccountTransfer;
 use App\Domain\Foundation\Models\Location;
 use App\Filament\Admin\Pages\Reports\DailyCashClosePage;
+use App\Filament\Admin\Resources\CashHandovers\Pages\ReceiveBranchCash as ReceiveBranchCashPage;
+use App\Filament\Admin\Resources\CashHandovers\Pages\ViewCashHandover;
 use App\Filament\Admin\Resources\CashSessions\Pages\ListCashSessions;
 use App\Filament\Admin\Resources\CashSessions\Pages\ViewCashSession;
 use App\Filament\Admin\Resources\Treasuries\Pages\ManageTreasuries;
@@ -51,36 +55,64 @@ it('adds a box of its own with the next code under the other boxes', function ()
         ->assertSee($this->location->name);
 });
 
-it('receives a closed shift into another box, leaving a float, and can undo it', function () {
-    $before = ($this->balance)($this->branchBox);
+it('chains the drawer: the next shift opens with what the last one counted, and a cashier who finds otherwise only leaves a note', function () {
+    $next = openSession();
+    expect((float) $next->opening_float)->toBe(100.0)->and($next->previous_session_id)->toBe($this->session->id);
+    app(CloseCashSession::class)->handle($next, 100);
 
-    livewire(ListCashSessions::class)->filterTable('awaiting_receipt')->assertCanSeeTableRecords([$this->session]);
-    livewire(ViewCashSession::class, ['record' => $this->session->id])->assertOk()->assertSee('لم يتم استلام نقدية هذه الوردية بعد')
-        ->callAction('receive', ['amount' => 70, 'kept_float' => 20, 'to_account_id' => $this->main->id])
-        ->assertHasNoActionErrors()->assertSee('فرق عند الاستلام');
-
-    $session = $this->session->refresh();
-    expect($session->awaitsReceipt())->toBeFalse()
-        ->and((float) $session->received_amount)->toBe(70.0)
-        ->and((float) ReceiveShiftCash::shortfall($session))->toBe(10.0)
-        ->and(($this->balance)($this->branchBox))->toBe($before - 70)
-        ->and(($this->balance)($this->main))->toBe(70.0);
-
-    livewire(TreasuryStatement::class, ['record' => $this->main->id])->assertOk()->assertSee('استلام نقدية وردية')->assertSee('70.00');
-    livewire(TreasuryStatement::class, ['record' => $this->branchBox->id])->assertOk()->assertSee('مبيعات');
-
-    livewire(ViewCashSession::class, ['record' => $this->session->id])->callAction('cancelReceipt')->assertHasNoActionErrors();
-    expect($this->session->refresh()->awaitsReceipt())->toBeTrue()
-        ->and(AccountTransfer::query()->sole()->voided_at)->not->toBeNull()
-        ->and(($this->balance)($this->branchBox))->toBe($before);
+    $cashier = User::factory()->create();
+    $cashier->assignRole('cashier');
+    $third = app(OpenCashSession::class)->handle($this->session->cashRegister, $cashier, 999, found: 90);
+    expect((float) $third->opening_float)->toBe(100.0)->and((float) $third->found_cash)->toBe(90.0)
+        ->and(DB::table('notifications')->count())->toBeGreaterThan(0);
+    livewire(ViewCashSession::class, ['record' => $third->id])->assertSee('وُجد عند الفتح')->assertSee('90.00');
 });
 
-it('refuses to receive more than was counted, or a shift still open', function () {
-    expect(fn () => app(ReceiveShiftCash::class)->handle($this->session, 90, $this->main->id, 20))
-        ->toThrow(DomainException::class, 'أكبر من النقدية المعدودة');
+it('receives every closed shift of a branch at once: the drawer holds the last count, with the totals and shortages', function () {
+    $tea = makeVariation([], ['sell_price' => 10, 'sell_price_inc_tax' => 10]);
+    makePurchase(makeSupplier(), [[$tea, 20, 6]]);
+    $second = openSession(); // opens with 100
+    sell([[$tea, 5]], [['payment_method_id' => cashMethodId(), 'amount' => 50]], ['cashSessionId' => $second->id]);
+    app(CloseCashSession::class)->handle($second, 140); // expected 150: 10 short
+    $before = ($this->balance)($this->branchBox);
 
-    $open = openSession();
-    expect(fn () => app(ReceiveShiftCash::class)->handle($open, 10, $this->main->id))->toThrow(DomainException::class);
+    livewire(ReceiveBranchCashPage::class, ['location' => $this->location->id])->assertOk()
+        ->assertSee('إجمالي العجز')->assertSee('-10.00')->assertSee('140.00')
+        ->callAction('receive', ['amount' => 120, 'kept_float' => 20, 'to_account_id' => $this->main->id])->assertHasNoActionErrors();
+
+    $handover = CashHandover::query()->sole();
+    expect((float) $handover->drawer_cash)->toBe(140.0)->and((float) $handover->shortfall())->toBe(0.0)
+        ->and($handover->sessions()->count())->toBe(2)
+        ->and($this->session->refresh()->awaitsReceipt())->toBeFalse()
+        ->and(($this->balance)($this->branchBox))->toBe($before - 120)
+        ->and(($this->balance)($this->main))->toBe(120.0)
+        ->and((float) openSession()->opening_float)->toBe(20.0); // the float stayed for the next shift
+
+    livewire(ViewCashHandover::class, ['record' => $handover->id])->assertOk()->assertSee('120.00')->assertSee('-10.00');
+    livewire(TreasuryStatement::class, ['record' => $this->main->id])->assertOk()->assertSee('استلام نقدية وردية');
+    // a shift opened after it: too late to cancel
+    expect(fn () => app(ReceiveBranchCash::class)->cancel($handover))->toThrow(DomainException::class);
+});
+
+it('takes cash out of a shift still open, which goes on with the rest, and can undo it while open', function () {
+    $open = openSession(); // 100 handed over
+    app(ReceiveBranchCash::class)->handle($this->location->id, 80, $this->main->id);
+    $handover = CashHandover::query()->sole();
+    $expected = fn () => (float) app(CashSessionSummary::class)->summarize($open->refresh())['expected_cash'];
+
+    expect($handover->cash_session_id)->toBe($open->id)->and($expected())->toBe(20.0)
+        ->and($this->session->refresh()->cash_handover_id)->toBe($handover->id);
+    expect(fn () => app(ReceiveBranchCash::class)->handle($this->location->id, 30, $this->main->id))->toThrow(DomainException::class, '20.00');
+    livewire(ViewCashSession::class, ['record' => $open->id])->assertSee('تسليم للمحاسب');
+
+    livewire(ViewCashHandover::class, ['record' => $handover->id])->callAction('cancel')->assertHasNoActionErrors();
+    expect($expected())->toBe(100.0)->and($this->session->refresh()->awaitsReceipt())->toBeTrue()
+        ->and(AccountTransfer::query()->sole()->voided_at)->not->toBeNull();
+});
+
+it('refuses to take more than the drawer holds', function () {
+    expect(fn () => app(ReceiveBranchCash::class)->handle($this->location->id, 90, $this->main->id, 20))
+        ->toThrow(DomainException::class, '100.00');
 });
 
 it('makes a new box the cash box of a branch; with a shift open there, once it closes', function () {
@@ -103,9 +135,10 @@ it('never waits for the receipt of a shift copied from the old system, and takes
     expect($this->session->refresh()->awaitsReceipt())->toBeFalse();
     livewire(ListCashSessions::class)->filterTable('awaiting_receipt')->assertCanNotSeeTableRecords([$this->session]);
 
-    $empty = app(CloseCashSession::class)->handle(openSession(), 0);
-    app(ReceiveShiftCash::class)->handle($empty, 0, $this->main->id);
-    expect($empty->refresh()->received_at)->not->toBeNull()->and($empty->account_transfer_id)->toBeNull();
+    $empty = app(CloseCashSession::class)->handle(openSession(), 0); // nothing carried from an imported shift
+    expect((float) $empty->opening_float)->toBe(0.0);
+    $handover = app(ReceiveBranchCash::class)->handle($this->location->id, 0, null);
+    expect($empty->refresh()->cash_handover_id)->toBe($handover->id)->and($handover->account_transfer_id)->toBeNull();
 });
 
 it('brings a box to what was counted, the difference on a chosen account', function () {
@@ -122,7 +155,7 @@ it('brings a box to what was counted, the difference on a chosen account', funct
 });
 
 it('shows each branch cash on the dashboard and the day close report', function () {
-    livewire(BranchCashBalances::class)->assertOk()->assertSee($this->location->name)->assertSee($this->branchBox->name)->assertSee('1 · 100.00');
+    livewire(BranchCashBalances::class)->assertOk()->assertSee($this->location->name)->assertSee($this->branchBox->name)->assertSee('في الدرج 100.00');
 
     livewire(DailyCashClosePage::class)->assertOk()->assertSee('بانتظار الاستلام')->assertSee('100.00');
 });
@@ -153,7 +186,8 @@ it('lets a manager correct the opening and counted cash of a shift, logged with 
     app(EditShiftAmounts::class)->handle($open, 200, null, 'فكة');
     expect((float) app(CashSessionSummary::class)->summarize($open->refresh())['expected_cash'])->toBe(200.0);
 
-    app(ReceiveShiftCash::class)->handle($session, 140, $this->main->id);
+    app(ReceiveBranchCash::class)->handle($this->location->id, 100, $this->main->id); // out of the open shift
+    expect($session->refresh()->cash_handover_id)->not->toBeNull();
     expect(fn () => app(EditShiftAmounts::class)->handle($session->refresh(), 0, 100, 'x'))
         ->toThrow(DomainException::class, 'ألغِ الاستلام');
 });

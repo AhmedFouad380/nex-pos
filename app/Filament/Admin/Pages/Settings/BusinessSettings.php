@@ -8,6 +8,7 @@ use App\Filament\NavigationGroup;
 use App\Filament\Support\Branding;
 use App\Settings\GeneralSettings;
 use App\Settings\InventorySettings;
+use App\Settings\PayrollSettings;
 use App\Settings\PosSettings;
 use App\Settings\PurchaseSettings;
 use App\Settings\WeighingScaleSettings;
@@ -54,6 +55,7 @@ class BusinessSettings extends Page
         'inventory' => [InventorySettings::class, ['costing_method', 'allow_overselling', 'sku_prefix', 'enable_brands', 'enable_categories',
             'enable_sub_units', 'enable_lots', 'enable_expiry', 'enable_serials', 'stop_selling_days_before_expiry']],
         'purchase' => [PurchaseSettings::class, ['enable_purchase_status', 'enable_editing_product_from_purchase', 'enable_foreign_currency', 'default_exchange_rate']],
+        'payroll' => [PayrollSettings::class, ['advance_limit_percent']],
         'scale' => [WeighingScaleSettings::class, ['enabled', 'label_prefix', 'sku_length', 'qty_integer_length', 'qty_decimal_length']],
     ];
 
@@ -178,6 +180,12 @@ class BusinessSettings extends Page
                         Toggle::make('purchase.enable_foreign_currency')->label(__('Purchases in foreign currency'))->live(),
                         TextInput::make('purchase.default_exchange_rate')->label(__('Default exchange rate'))->numeric()->minValue(0)
                             ->visible(fn (Get $get) => (bool) $get('purchase.enable_foreign_currency')),
+                    ]),
+                ]),
+                Tab::make(__('Salaries and advances'))->icon(Heroicon::OutlinedBanknotes)->schema([
+                    Section::make()->columns(2)->schema([
+                        TextInput::make('payroll.advance_limit_percent')->label(__('Monthly advance limit %'))->numeric()->minValue(0)->maxValue(100)->suffix('%')->required()
+                            ->helperText(__('An employee may not take more advances in a month than this share of their base salary. An employee may have their own limit in their salary data.')),
                     ]),
                 ]),
                 Tab::make(__('Weighing scale'))->icon(Heroicon::OutlinedScale)->schema([

@@ -45,6 +45,28 @@ final class ShiftCloseNotifier
         BellNotification::send($notification, $this->recipients($session));
     }
 
+    /** A cashier found a different amount in the drawer than the shift before left: a note for the managers to decide on. */
+    public function openedWithDifference(CashSession $session): void
+    {
+        $session->loadMissing(['user', 'cashRegister', 'previous.user']);
+        $money = fn ($value) => number_format((float) (string) $value, 2);
+        $difference = Decimal::of($session->found_cash)->minus(Decimal::of($session->opening_float));
+
+        $notification = Notification::make()
+            ->title(__('cash.opened_difference.title', ['cashier' => $session->user->name ?? '—', 'register' => $session->cashRegister->name ?? '—']))
+            ->body(__('cash.opened_difference.body', [
+                'found' => $money($session->found_cash), 'handed' => $money($session->opening_float),
+                'from' => $session->previous->user->name ?? '—', 'difference' => $money($difference),
+            ]))
+            ->icon('heroicon-o-exclamation-triangle')->iconColor('warning')
+            ->actions([Action::make('open')->label(__('cash.closed.open'))
+                ->url(route('filament.admin.resources.cash-sessions.view', ['record' => $session]))->markAsRead()]);
+
+        BellNotification::send($notification, User::query()->active()->whereKeyNot($session->user_id)->get()
+            ->filter(fn (User $user) => $user->can('cash_register.close_others')
+                && $user->accessibleLocations()->whereKey($session->cashRegister->location_id)->exists()));
+    }
+
     /** @return iterable<User> */
     private function recipients(CashSession $session): iterable
     {

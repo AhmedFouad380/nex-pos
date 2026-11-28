@@ -91,3 +91,14 @@ it('does not let a cashier move the branch cash while no shift is open there, bu
     $cashier->givePermissionTo('cash_register.close_others'); // a manager / the accountant
     expect($pay()->cash_session_id)->toBeNull();
 });
+
+it('never pays out of a shift drawer more than it should hold, whoever pays', function () {
+    $pay = fn (string $amount) => app(RecordPayment::class)->handle(new PaymentData(direction: PaymentDirection::Out, paymentMethodId: cashMethodId(),
+        amount: $amount, contactId: makeSupplier()->id, locationId: $this->location->id));
+
+    expect(fn () => $pay('1000.01'))->toThrow(DomainException::class, 'المتوقع في الدرج الآن 1,000.00');
+    expect($pay('600')->cash_session_id)->toBe($this->session->id);
+    expect(fn () => $pay('500'))->toThrow(DomainException::class, '400.00');
+    expect(fn () => app(GiveAdvance::class)->handle(['contact_id' => makeEmployee('3000')->id, 'location_id' => $this->location->id,
+        'amount' => 401, 'payment_method_id' => cashMethodId()]))->toThrow(DomainException::class);
+});

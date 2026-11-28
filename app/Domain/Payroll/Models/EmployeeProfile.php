@@ -32,6 +32,7 @@ class EmployeeProfile extends Model
         'status',
         'base_salary',
         'fixed_allowances',
+        'advance_limit_percent',
         'bank_account',
         'notes',
     ];
@@ -44,6 +45,7 @@ class EmployeeProfile extends Model
             'status' => EmployeeStatus::class,
             'base_salary' => 'decimal:4',
             'fixed_allowances' => 'decimal:4',
+            'advance_limit_percent' => 'decimal:2',
         ];
     }
 

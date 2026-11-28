@@ -8,6 +8,9 @@ return [
     'legacy_advance_part_note' => 'من النظام القديم: المتبقي من سند الصرف :number (مبلغه :amount).',
     'advance_repayment' => 'سداد سلفة :number',
     'errors' => [
+        'salary_not_set' => 'لم يُحدَّد راتب :name بعد؛ حدّد راتبه الأساسي في بيانات الموظف أولًا، فحد السلف نسبة منه.',
+        'own_salary_not_set' => 'لم يحدد المدير راتبك بعد، فلا يمكن طلب سلفة. اطلب منه تحديد راتبك.',
+        'advance_over_limit' => 'الحد الأقصى لسلف :name هذا الشهر :limit (:percent% من الراتب)؛ أخذ :taken، والمتاح :available.',
         'own_request' => 'لا يمكنك اعتماد أو رفض طلب سلفة خاص بك.',
         'not_employee' => 'جهة الاتصال دي مش موظف.',
         'advance_voided' => 'السلفة دي ملغية.',

@@ -23,7 +23,7 @@ final class CashSessionSummary
     /**
      * @return array{opening: string, cash_in_payments: string, cash_out_payments: string, cash_in: string, cash_out: string,
      *               expected_cash: string, by_method: list<array{name: string, in: string, out: string}>, sales_count: int, sales_total: string,
-     *               cash_sales: string, cash_received_other: string, cash_refunds: string, cash_paid_other: string}
+     *               cash_sales: string, cash_received_other: string, cash_refunds: string, cash_paid_other: string, handed_over: string}
      */
     public function summarize(CashSession $session): array
     {
@@ -34,6 +34,8 @@ final class CashSessionSummary
         $cashOut = Decimal::of((clone $cashPayments)->where('direction', PaymentDirection::Out)->sum('amount'));
         $movementIn = Decimal::of($session->movements()->where('direction', PaymentDirection::In)->sum('amount'));
         $movementOut = Decimal::of($session->movements()->where('direction', PaymentDirection::Out)->sum('amount'));
+        // cash a manager / the accountant took out of the drawer while the shift was open
+        $handedOver = Decimal::of(DB::table('cash_handovers')->where('cash_session_id', $session->id)->whereNull('voided_at')->sum('amount'));
 
         $byMethod = (clone $payments)->toBase() // aggregated rows, not Payment models
             ->join('payment_methods', 'payment_methods.id', '=', 'payments.payment_method_id')
@@ -54,7 +56,8 @@ final class CashSessionSummary
             'cash_out_payments' => Decimal::toDb($cashOut),
             'cash_in' => Decimal::toDb($movementIn),
             'cash_out' => Decimal::toDb($movementOut),
-            'expected_cash' => Decimal::toDb(Decimal::of($session->opening_float)->plus($cashIn)->minus($cashOut)->plus($movementIn)->minus($movementOut)),
+            'handed_over' => Decimal::toDb($handedOver),
+            'expected_cash' => Decimal::toDb(Decimal::of($session->opening_float)->plus($cashIn)->minus($cashOut)->plus($movementIn)->minus($movementOut)->minus($handedOver)),
             'by_method' => $byMethod,
             'sales_count' => (clone $sales)->count(),
             'sales_total' => Decimal::toDb((clone $sales)->sum('total')),

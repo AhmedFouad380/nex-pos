@@ -2,7 +2,6 @@
 
 namespace App\Filament\Admin\Pages\Reports;
 
-use App\Domain\CashManagement\Actions\ReceiveShiftCash;
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
 use Filament\Support\Icons\Heroicon;
@@ -32,7 +31,7 @@ class DailyCashClosePage extends ReportPage
         return CashSession::query()->where('status', CashSessionStatus::Closed)
             ->whereBetween('closed_at', [$filter->from->startOfDay(), $filter->to->endOfDay()])
             ->when($filter->locationIds !== null, fn ($q) => $q->whereHas('cashRegister', fn ($r) => $r->whereIn('location_id', $filter->locationIds)))
-            ->with(['cashRegister.location', 'user', 'receiver', 'receivedAccount'])->orderBy('closed_at')->get();
+            ->with(['cashRegister.location', 'user', 'handover.receiver', 'handover.toAccount'])->orderBy('closed_at')->get();
     }
 
     public function cards(): array
@@ -43,7 +42,7 @@ class DailyCashClosePage extends ReportPage
         return [
             [__('Counted cash'), (float) $shifts->sum('counted_cash'), 'money'],
             [__('Shortage / overage'), (float) $shifts->sum('difference'), 'money', (float) $shifts->sum('difference') < 0 ? 'neg' : 'pos'],
-            [__('Received'), (float) $shifts->sum('received_amount'), 'money'],
+            [__('Received'), (float) $shifts->pluck('handover')->filter()->unique('id')->sum('amount'), 'money'],
             [__('Awaiting receipt'), $pending->count().' · '.number_format((float) $pending->sum('counted_cash'), 2), 'text', $pending->isEmpty() ? 'pos' : 'neg'],
         ];
     }
@@ -58,17 +57,14 @@ class DailyCashClosePage extends ReportPage
             'expected' => (float) $s->expected_cash,
             'counted' => (float) $s->counted_cash,
             'difference' => (float) $s->difference,
-            'received' => $s->received_at ? (float) $s->received_amount : null,
-            'kept' => $s->received_at ? (float) $s->kept_float : null,
-            'shortfall' => $s->received_at ? (float) ReceiveShiftCash::shortfall($s) : null,
-            'receiver' => $s->received_at ? $s->receiver?->name.' → '.($s->receivedAccount->name ?? '—') : ($s->awaitsReceipt() ? __('Awaiting receipt') : '—'),
+            'receipt' => $s->handover ? '#'.$s->handover->id.' — '.$s->handover->receiver?->name.' → '.($s->handover->toAccount->name ?? '—')
+                .' ('.number_format((float) $s->handover->amount, 2).')' : ($s->awaitsReceipt() ? __('Awaiting receipt') : '—'),
         ])->all();
 
         return [['columns' => [
             'date' => [__('Date')], 'location' => [__('Location')], 'cashier' => [__('Cashier')], 'hours' => [__('Hours')],
             'expected' => [__('Expected in drawer'), 'money'], 'counted' => [__('Counted cash'), 'money'], 'difference' => [__('Difference'), 'money'],
-            'received' => [__('Amount received'), 'money'], 'kept' => [__('Float left in the drawer'), 'money'],
-            'shortfall' => [__('Not accounted for at receipt'), 'money'], 'receiver' => [__('Received by')],
-        ], 'rows' => $rows, 'totals' => self::totals($rows, ['expected', 'counted', 'difference', 'received', 'kept', 'shortfall'], 'date')]];
+            'receipt' => [__('Cash receipt')],
+        ], 'rows' => $rows, 'totals' => self::totals($rows, ['difference'], 'date')]];
     }
 }

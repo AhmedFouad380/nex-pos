@@ -22,6 +22,12 @@ final class ShiftLink
 {
     private static bool $suspended = false;
 
+    /** True while the old-system import runs: its payments are history, no drawer rule applies. */
+    public static function suspended(): bool
+    {
+        return self::$suspended;
+    }
+
     /** Runs $callback without linking, e.g. the old-system import, whose payments belong to no shift. */
     public static function without(callable $callback): mixed
     {

@@ -2,9 +2,12 @@
 
 namespace App\Domain\Finance\Actions;
 
+use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\CashManagement\Services\ShiftLink;
 use App\Domain\Finance\Data\PaymentData;
 use App\Domain\Finance\Enums\PaymentDirection;
+use App\Domain\Finance\Enums\PaymentMethodType;
 use App\Domain\Finance\Models\Payment;
 use App\Domain\Finance\Models\PaymentMethod;
 use App\Domain\Finance\Services\Posting;
@@ -12,6 +15,7 @@ use App\Domain\Foundation\Services\DocumentNumberGenerator;
 use App\Domain\Shared\Enums\DocumentType;
 use App\Support\Decimal;
 use App\Support\DomainException;
+use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -38,6 +42,9 @@ final class RecordPayment
             $accountId = $data->accountId ?? $branchAccountId;
             $cashSessionId = $data->cashSessionId
                 ?? app(ShiftLink::class)->resolve($data->locationId, $method, $accountId, $branchAccountId, $data->paidAt);
+            if ($cashSessionId !== null && $data->direction === PaymentDirection::Out && $method->type === PaymentMethodType::Cash && ! ShiftLink::suspended()) {
+                $this->assertDrawerCovers($cashSessionId, $amount);
+            }
 
             $payment = Payment::query()->create([
                 'number' => $this->numbers->next(
@@ -67,6 +74,24 @@ final class RecordPayment
 
             return $payment->refresh();
         });
+    }
+
+    /**
+     * Cash paid out during a shift comes from its drawer: never more than the drawer should hold now (opening cash +
+     * cash taken − cash paid), whoever pays. The shift row is locked so two payments cannot both take the last pound.
+     */
+    private function assertDrawerCovers(int $cashSessionId, BigDecimal $amount): void
+    {
+        $session = CashSession::query()->lockForUpdate()->find($cashSessionId);
+        if ($session === null) {
+            return;
+        }
+        $available = app(CashSessionSummary::class)->expectedCash($session);
+        if ($amount->isGreaterThan($available)) {
+            throw new DomainException(__('cash.errors.drawer_short', [
+                'amount' => number_format((float) (string) $amount, 2), 'available' => number_format((float) (string) $available, 2),
+            ]));
+        }
     }
 
     /** The money account a method uses at a location (its branch account, else its own). */
