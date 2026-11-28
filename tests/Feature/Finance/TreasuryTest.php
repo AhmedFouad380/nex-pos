@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\CashManagement\Actions\AddShiftOperation;
 use App\Domain\CashManagement\Actions\AdjustBoxToCount;
 use App\Domain\CashManagement\Actions\CloseCashSession;
 use App\Domain\CashManagement\Actions\EditShiftAmounts;
@@ -10,6 +11,7 @@ use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\AccountTransfer;
+use App\Domain\Finance\Models\Payment;
 use App\Domain\Foundation\Models\Location;
 use App\Filament\Admin\Pages\Reports\DailyCashClosePage;
 use App\Filament\Admin\Resources\CashHandovers\Pages\ReceiveBranchCash as ReceiveBranchCashPage;
@@ -190,4 +192,29 @@ it('lets a manager correct the opening and counted cash of a shift, logged with 
     expect($session->refresh()->cash_handover_id)->not->toBeNull();
     expect(fn () => app(EditShiftAmounts::class)->handle($session->refresh(), 0, 100, 'x'))
         ->toThrow(DomainException::class, 'ألغِ الاستلام');
+});
+
+it('adds a forgotten operation to a shift: on a closed one the expected and the shortage follow', function () {
+    $supplier = makeSupplier();
+    // closed: expected 100, counted 100 — a 30 voucher was paid out and forgotten
+    livewire(ViewCashSession::class, ['record' => $this->session->id])
+        ->callAction('addOperation', ['kind' => 'payment', 'party' => 'supplier', 'contact_id' => $supplier->id, 'amount' => 30,
+            'at' => $this->session->closed_at->toDateTimeString(), 'note' => 'نسي يسجله'])
+        ->assertHasNoActionErrors()->assertSee('سند صرف')->assertSee('أضاف');
+
+    $session = $this->session->refresh();
+    $payment = Payment::query()->where('contact_id', $supplier->id)->sole();
+    expect($payment->cash_session_id)->toBe($session->id)
+        ->and((float) $session->expected_cash)->toBe(70.0)->and((float) $session->difference)->toBe(30.0);
+
+    // an expense and an advance as well; an open shift just gets them (its expected is live)
+    $open = openSession(); // opens with 100
+    app(AddShiftOperation::class)->handle($open, 'expense', ['amount' => 15]);
+    app(AddShiftOperation::class)->handle($open, 'advance', ['amount' => 20, 'contact_id' => makeEmployee('3000')->id]);
+    expect((float) app(CashSessionSummary::class)->summarize($open->refresh())['expected_cash'])->toBe(65.0);
+
+    // once received: no more
+    app(ReceiveBranchCash::class)->handle($this->location->id, 0, null);
+    expect(fn () => app(AddShiftOperation::class)->handle($session->refresh(), 'expense', ['amount' => 5]))
+        ->toThrow(DomainException::class);
 });

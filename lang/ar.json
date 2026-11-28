@@ -1032,5 +1032,8 @@
     "Available this month: :available of :limit": "المتاح هذا الشهر: :available من :limit",
     "Salaries and advances": "الرواتب والسلف",
     "Available this month": "المتاح هذا الشهر",
-    "An employee may not take more advances in a month than this share of their base salary. An employee may have their own limit in their salary data.": "لا يأخذ الموظف في الشهر سلفًا أكثر من هذه النسبة من راتبه الأساسي. ويمكن تحديد نسبة خاصة لأي موظف في بيانات راتبه."
+    "An employee may not take more advances in a month than this share of their base salary. An employee may have their own limit in their salary data.": "لا يأخذ الموظف في الشهر سلفًا أكثر من هذه النسبة من راتبه الأساسي. ويمكن تحديد نسبة خاصة لأي موظف في بيانات راتبه.",
+    "Add an operation": "إضافة عملية",
+    "Record a cash operation someone forgot on this shift, from the branch box. On a closed shift the expected cash and the shortage / overage are recalculated.": "سجّل عملية نقدية نُسي تسجيلها على هذه الوردية، من خزنة الفرع. وفي الوردية المقفولة يُعاد حساب المتوقع في الدرج والعجز أو الزيادة.",
+    "Operation added to the shift": "أُضيفت العملية إلى الوردية"
 }

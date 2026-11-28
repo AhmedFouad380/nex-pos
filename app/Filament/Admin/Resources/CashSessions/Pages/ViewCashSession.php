@@ -2,24 +2,34 @@
 
 namespace App\Filament\Admin\Resources\CashSessions\Pages;
 
+use App\Domain\CashManagement\Actions\AddShiftOperation;
 use App\Domain\CashManagement\Actions\CloseCashSession;
 use App\Domain\CashManagement\Actions\EditShiftAmounts;
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
 use App\Domain\CashManagement\Services\CashSessionSummary;
+use App\Domain\CRM\Enums\ContactType;
+use App\Domain\CRM\Models\Contact;
+use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Finance\Models\Payment;
 use App\Filament\Actions\ActivityHistoryAction;
 use App\Filament\Admin\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Admin\Resources\CashSessions\CashSessionResource;
+use App\Filament\Support\AccountOptions;
 use App\Filament\Support\DomainGuard;
 use App\Support\DomainException;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Support\Carbon;
 
 /** X report while open, Z report once closed. A manager can close someone else's shift. */
 class ViewCashSession extends Page
@@ -101,6 +111,49 @@ class ViewCashSession extends Page
                 ->action(function (array $data) {
                     DomainGuard::run(fn () => app(EditShiftAmounts::class)->handle($this->session(), $data['opening_float'], $data['counted'] ?? null, $data['reason'], $data['expected'] ?? null));
                     Notification::make()->success()->title(__('Shift amounts updated'))->send();
+                    $this->record = $this->resolveRecord($this->session()->getKey());
+                }),
+            Action::make('addOperation')->label(__('Add an operation'))->icon('heroicon-o-plus-circle')->color('gray')
+                ->visible(fn () => $this->session()->cash_handover_id === null && auth()->user()?->can('cash_register.close_others'))
+                ->modalDescription(__('Record a cash operation someone forgot on this shift, from the branch box. On a closed shift the expected cash and the shortage / overage are recalculated.'))
+                ->schema([
+                    ToggleButtons::make('kind')->label(__('Type'))->inline()->required()->live()->default('payment')
+                        ->options(collect(AddShiftOperation::KINDS)->mapWithKeys(fn (string $k) => [$k => __('cash.operation_kinds.'.$k)])->all())
+                        ->afterStateUpdated(fn (Set $set) => $set('contact_id', null)),
+                    ToggleButtons::make('party')->label(__('Party'))->inline()->live()->default('supplier')
+                        ->options(fn (Get $get) => ['supplier' => __('Supplier'), 'customer' => __('Customer'), ...($get('kind') === 'payment' ? ['account' => __('Account')] : [])])
+                        ->visible(fn (Get $get) => in_array($get('kind'), ['payment', 'receipt'], true))
+                        ->afterStateUpdated(fn (Set $set) => $set('contact_id', null)),
+                    Select::make('contact_id')->label(fn (Get $get) => $get('kind') === 'advance' ? __('Employee') : __('Name'))->searchable()
+                        ->required(fn (Get $get) => $get('kind') === 'advance' || (in_array($get('kind'), ['payment', 'receipt'], true) && $get('party') !== 'account'))
+                        ->visible(fn (Get $get) => $get('kind') === 'advance' || (in_array($get('kind'), ['payment', 'receipt'], true) && $get('party') !== 'account'))
+                        ->options(fn (Get $get) => Contact::query()->where('is_active', true)
+                            ->whereIn('type', match (true) {
+                                $get('kind') === 'advance' => [ContactType::Employee],
+                                $get('party') === 'customer' => [ContactType::Customer, ContactType::Both],
+                                default => [ContactType::Supplier, ContactType::Both],
+                            })->orderBy('name')->limit(500)->pluck('name', 'id')),
+                    Select::make('counter_account_id')->label(__('Paid for (account)'))->searchable()->options(fn () => AccountOptions::manual())
+                        ->required(fn (Get $get) => $get('kind') === 'payment' && $get('party') === 'account')
+                        ->visible(fn (Get $get) => $get('kind') === 'payment' && $get('party') === 'account'),
+                    Select::make('expense_category_id')->label(__('Expense category'))->searchable()
+                        ->options(fn () => ExpenseCategory::query()->orderBy('name')->pluck('name', 'id'))
+                        ->visible(fn (Get $get) => $get('kind') === 'expense'),
+                    TextInput::make('amount')->label(__('Amount'))->numeric()->minValue(0.01)->required(),
+                    DateTimePicker::make('at')->label(__('Date'))->required()
+                        ->default(fn () => $this->session()->closed_at ?? now()),
+                    Textarea::make('note')->label(__('Note'))->rows(2),
+                ])
+                ->action(function (array $data) {
+                    DomainGuard::run(fn () => app(AddShiftOperation::class)->handle($this->session(), $data['kind'], [
+                        'amount' => $data['amount'],
+                        'contact_id' => filled($data['contact_id'] ?? null) ? (int) $data['contact_id'] : null,
+                        'counter_account_id' => filled($data['counter_account_id'] ?? null) ? (int) $data['counter_account_id'] : null,
+                        'expense_category_id' => filled($data['expense_category_id'] ?? null) ? (int) $data['expense_category_id'] : null,
+                        'at' => Carbon::parse($data['at']),
+                        'note' => $data['note'] ?? null,
+                    ]));
+                    Notification::make()->success()->title(__('Operation added to the shift'))->send();
                     $this->record = $this->resolveRecord($this->session()->getKey());
                 }),
             Action::make('receive')->label(__('Receive branch cash'))->icon('heroicon-o-inbox-arrow-down')->color('success')

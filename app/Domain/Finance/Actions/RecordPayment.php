@@ -2,6 +2,7 @@
 
 namespace App\Domain\Finance\Actions;
 
+use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\CashManagement\Services\ShiftLink;
@@ -83,8 +84,8 @@ final class RecordPayment
     private function assertDrawerCovers(int $cashSessionId, BigDecimal $amount): void
     {
         $session = CashSession::query()->lockForUpdate()->find($cashSessionId);
-        if ($session === null) {
-            return;
+        if ($session === null || $session->status !== CashSessionStatus::Open) {
+            return; // a forgotten operation added to a closed shift by a manager: what happened, happened
         }
         $available = app(CashSessionSummary::class)->expectedCash($session);
         if ($amount->isGreaterThan($available)) {
