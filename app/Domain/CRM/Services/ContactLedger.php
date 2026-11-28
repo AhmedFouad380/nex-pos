@@ -23,11 +23,13 @@ final class ContactLedger
      * @return array{opening: string, rows: Collection<int, \stdClass>, closing: string}
      *                                                                                   rows: entry_date, kind, number, ref_id, debit, credit, recorded_at, balance (running)
      */
-    public function statement(Contact $contact, ?CarbonInterface $from = null, ?CarbonInterface $to = null): array
+    public function statement(Contact $contact, ?CarbonInterface $from = null, ?CarbonInterface $to = null, ?int $locationId = null): array
     {
-        $opening = $from ? $this->sumUntil($contact, $from->copy()->startOfDay(), exclusive: true) : '0';
+        $opening = $from ? $this->sumUntil($contact, $from->copy()->startOfDay(), exclusive: true, locationId: $locationId) : '0';
 
         $rows = DB::query()->fromSub($this->entries($contact), 'e')
+            // one branch: only what happened there (an entry without a branch, like a manual one, is left out)
+            ->when($locationId, fn ($q) => $q->where('location_id', $locationId))
             ->when($from, fn ($q) => $q->where('entry_date', '>=', $from->copy()->startOfDay()))
             ->when($to, fn ($q) => $q->where('entry_date', '<=', $to->copy()->endOfDay()))
             // some documents have a date only, others a date + time: order by day, then by when it was recorded
@@ -96,9 +98,10 @@ final class ContactLedger
         $contact->forceFill(['balance' => $balance])->syncOriginalAttribute('balance');
     }
 
-    private function sumUntil(Contact $contact, CarbonInterface $date, bool $exclusive): string
+    private function sumUntil(Contact $contact, CarbonInterface $date, bool $exclusive, ?int $locationId = null): string
     {
         $totals = DB::query()->fromSub($this->entries($contact), 'e')
+            ->when($locationId, fn ($q) => $q->where('location_id', $locationId))
             ->where('entry_date', $exclusive ? '<' : '<=', $date)
             ->selectRaw('coalesce(sum(debit), 0) as d, coalesce(sum(credit), 0) as c')->first();
 
@@ -137,6 +140,7 @@ final class ContactLedger
                 DB::raw("{$table}.created_at as recorded_at"),
                 DB::raw(is_string($debit) ? "{$debit} as debit" : '0 as debit'),
                 DB::raw(is_string($credit) ? "{$credit} as credit" : '0 as credit'),
+                DB::raw("{$table}.location_id as location_id"),
             ]);
 
         $receivable = "case when direction = 'receivable' then amount else 0 end";
@@ -155,12 +159,12 @@ final class ContactLedger
                 ->whereNull('pr.voided_at')->where('pr.status', '!=', PayrollStatus::Draft->value)->where('pl.contact_id', $id)
                 ->select([DB::raw('pr.posting_date as entry_date'), DB::raw("'payroll' as kind"), DB::raw('pr.number as number'),
                     DB::raw('pr.id as ref_id'), DB::raw('1 as sort'), DB::raw('pr.approved_at as recorded_at'),
-                    DB::raw('0 as debit'), DB::raw('pl.earned as credit')]))
+                    DB::raw('0 as debit'), DB::raw('pl.earned as credit'), DB::raw('pr.location_id as location_id')]))
             // manual journal lines naming the contact (e.g. salaries due to an employee); reversals cancel them out
             ->unionAll(DB::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
                 ->where('je.is_manual', true)->where('jl.contact_id', $id)
                 ->select([DB::raw('jl.entry_date as entry_date'), DB::raw("'journal_entry' as kind"), DB::raw('je.number as number'),
                     DB::raw('je.id as ref_id'), DB::raw('5 as sort'), DB::raw('je.created_at as recorded_at'),
-                    DB::raw('jl.debit as debit'), DB::raw('jl.credit as credit')]));
+                    DB::raw('jl.debit as debit'), DB::raw('jl.credit as credit'), DB::raw('je.location_id as location_id')]));
     }
 }

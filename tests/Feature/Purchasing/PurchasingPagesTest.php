@@ -140,3 +140,14 @@ it('shows the barcode labels button on a purchase only with the labels permissio
     $clerk->givePermissionTo('labels.print');
     livewire(PurchasePages\ViewPurchase::class, ['record' => $purchase->id])->assertActionVisible('labels');
 });
+
+it('shows a supplier statement for one branch only', function () {
+    $supplier = makeSupplier();
+    $tea = makeVariation();
+    $other = Location::query()->create(['name' => 'فرع تاني', 'code' => 'B2']);
+    makePurchase($supplier, [[$tea, 10, 7]]);                                  // 70 at the main branch
+    makePurchase($supplier, [[$tea, 10, 3]], ['locationId' => $other->id]);  // 30 at the other one
+
+    livewire(SupplierPages\SupplierStatement::class, ['record' => $supplier->id])->assertSee('-100.00')
+        ->set('location', (string) $other->id)->assertSee('-30.00')->assertDontSee('-100.00')->assertSee('حركات هذا الفرع فقط');
+});

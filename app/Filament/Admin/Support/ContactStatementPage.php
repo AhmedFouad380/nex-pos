@@ -10,6 +10,7 @@ use App\Filament\Admin\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Filament\Admin\Resources\Purchases\PurchaseResource;
 use App\Filament\Admin\Resources\SaleReturns\SaleReturnResource;
 use App\Filament\Admin\Resources\Sales\SaleResource;
+use App\Filament\Support\UserLocations;
 use App\Support\FiscalYear;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
@@ -27,6 +28,9 @@ abstract class ContactStatementPage extends Page
     public ?string $from = null;
 
     public ?string $to = null;
+
+    /** One branch only, or every branch when empty. */
+    public ?string $location = null;
 
     public function mount(int|string $record): void
     {
@@ -55,6 +59,7 @@ abstract class ContactStatementPage extends Page
             $this->contact(),
             $this->from ? Carbon::parse($this->from) : null,
             $this->to ? Carbon::parse($this->to) : null,
+            filled($this->location) && array_key_exists((int) $this->location, UserLocations::options()) ? (int) $this->location : null,
         );
     }
 

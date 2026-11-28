@@ -9,7 +9,7 @@
     <style>
         .st-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; }
         .st-filters label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
-        .st-filters input { border: 1px solid rgb(127 127 127 / 0.35); border-radius: 0.5rem; padding: 0.4rem 0.6rem; background: transparent; color: inherit; }
+        .st-filters input, .st-filters select { border: 1px solid rgb(127 127 127 / 0.35); border-radius: 0.5rem; padding: 0.4rem 0.6rem; background: transparent; color: inherit; }
         .st-head { margin-bottom: 1rem; display: grid; gap: 0.2rem; font-size: 0.9rem; }
         .st-head .name { font-size: 1.1rem; font-weight: 700; }
         .st-muted { opacity: 0.65; }
@@ -25,6 +25,14 @@
     <div class="st-filters">
         <label><span>{{ __('From') }}</span><input type="date" wire:model.live="from"></label>
         <label><span>{{ __('To') }}</span><input type="date" wire:model.live="to"></label>
+        <label><span>{{ __('Location') }}</span>
+            <select wire:model.live="location">
+                <option value="">{{ __('All locations') }}</option>
+                @foreach (\App\Filament\Support\UserLocations::options() as $id => $name)
+                    <option value="{{ $id }}">{{ $name }}</option>
+                @endforeach
+            </select>
+        </label>
     </div>
 
     <x-filament::section>
@@ -32,6 +40,9 @@
             <div class="name">{{ $contact->name }} <span class="st-muted">({{ $contact->code }})</span></div>
             @if ($contact->mobile)<div>{{ $contact->mobile }}</div>@endif
             <div class="st-muted">{{ __('Period') }}: {{ $from ?: '—' }} → {{ $to ?: '—' }}</div>
+            @if (filled($location) && ($branch = \App\Filament\Support\UserLocations::options()[(int) $location] ?? null))
+                <div class="st-muted">{{ __('Location') }}: {{ $branch }} — {{ __('only the movements of this branch, with the balance of this branch alone') }}</div>
+            @endif
         </div>
 
         <div style="overflow-x: auto">
