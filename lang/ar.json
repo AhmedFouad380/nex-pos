@@ -996,5 +996,10 @@
     "shift open: switches when it closes": "عليه وردية مفتوحة: تتغيّر الخزنة عند قفلها",
     ":box is now the cash box of :branch.": "أصبحت :box خزنة فرع :branch.",
     ":box becomes the cash box of :branch when its open shift closes.": "ستصبح :box خزنة فرع :branch عند قفل الوردية المفتوحة فيه.",
-    "From the next shift: :branches": "من الوردية القادمة: :branches"
+    "From the next shift: :branches": "من الوردية القادمة: :branches",
+    "only the movements of this branch, with the balance of this branch alone": "حركات هذا الفرع فقط، والرصيد رصيد هذا الفرع وحده",
+    "Edit amounts": "تعديل المبالغ",
+    "Correct the expected and the counted cash of this shift. The shortage / overage and its entry are recalculated, and the change is kept in the activity log with your name.": "صحّح المتوقع في الدرج والنقدية المعدودة لهذه الوردية. يُعاد حساب العجز أو الزيادة وقيده، ويُحفظ التعديل في السجل باسمك.",
+    "Calculated from the shift operations": "المحسوب من عمليات الوردية",
+    "Shift amounts updated": "تم تعديل مبالغ الوردية"
 }

@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\CashSessions\Pages;
 
 use App\Domain\CashManagement\Actions\CloseCashSession;
+use App\Domain\CashManagement\Actions\EditShiftAmounts;
 use App\Domain\CashManagement\Actions\ReceiveShiftCash;
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
@@ -88,6 +89,22 @@ class ViewCashSession extends Page
                     } catch (DomainException $e) {
                         Notification::make()->danger()->title($e->getMessage())->persistent()->send();
                     }
+                    $this->record = $this->resolveRecord($this->session()->getKey());
+                }),
+            Action::make('editAmounts')->label(__('Edit amounts'))->icon('heroicon-o-pencil-square')->color('warning')
+                ->visible(fn () => $this->session()->status === CashSessionStatus::Closed && $this->session()->received_at === null
+                    && auth()->user()?->can('cash_register.close_others'))
+                ->modalDescription(__('Correct the expected and the counted cash of this shift. The shortage / overage and its entry are recalculated, and the change is kept in the activity log with your name.'))
+                ->fillForm(fn () => ['expected' => (float) $this->session()->expected_cash, 'counted' => (float) $this->session()->counted_cash])
+                ->schema([
+                    TextInput::make('expected')->label(__('Expected in drawer'))->numeric()->required()
+                        ->helperText(fn () => __('Calculated from the shift operations').': '.number_format((float) $this->summary()['expected_cash'], 2)),
+                    TextInput::make('counted')->label(__('Counted cash'))->numeric()->minValue(0)->required(),
+                    Textarea::make('reason')->label(__('Reason'))->rows(2)->required(),
+                ])
+                ->action(function (array $data) {
+                    DomainGuard::run(fn () => app(EditShiftAmounts::class)->handle($this->session(), $data['expected'], $data['counted'], $data['reason']));
+                    Notification::make()->success()->title(__('Shift amounts updated'))->send();
                     $this->record = $this->resolveRecord($this->session()->getKey());
                 }),
             Action::make('receive')->label(__('Receive the cash'))->icon('heroicon-o-inbox-arrow-down')->color('success')

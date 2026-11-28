@@ -20,6 +20,9 @@
                 <tr><td>{{ __('Closed at') }}</td><td>{{ $s->closed_at?->format('Y-m-d H:i') ?? '—' }} @if ($s->closer) ({{ $s->closer->name }}) @endif</td></tr>
                 <tr><td>{{ __('Status') }}</td><td>{{ $s->status->getLabel() }}</td></tr>
                 <tr><td>{{ __('Invoices in this shift') }}</td><td>{{ $sum['sales_count'] }} / {{ $fmt($sum['sales_total']) }}</td></tr>
+                @if ($s->closing_note)
+                    <tr><td>{{ __('Note') }}</td><td style="white-space: pre-line">{{ $s->closing_note }}</td></tr>
+                @endif
             </table>
         </x-filament::section>
         <x-filament::section :heading="__('Cash summary')">
@@ -31,7 +34,11 @@
                 <tr><td>{{ __('Other cash paid out') }}</td><td class="num">-{{ $fmt($sum['cash_paid_other']) }}</td></tr>
                 <tr><td>{{ __('Cash in') }}</td><td class="num">{{ $fmt($sum['cash_in']) }}</td></tr>
                 <tr><td>{{ __('Cash out') }}</td><td class="num">-{{ $fmt($sum['cash_out']) }}</td></tr>
-                <tr class="cs-strong"><td>{{ __('Expected in drawer') }}</td><td class="num">{{ $fmt($sum['expected_cash']) }}</td></tr>
+                @php($expected = $s->expected_cash !== null ? $s->expected_cash : $sum['expected_cash'])
+                <tr class="cs-strong"><td>{{ __('Expected in drawer') }}</td><td class="num">{{ $fmt($expected) }}</td></tr>
+                @if ($s->expected_cash !== null && round((float) $s->expected_cash, 2) !== round((float) $sum['expected_cash'], 2))
+                    <tr><td style="opacity: .65">{{ __('Calculated from the shift operations') }}</td><td class="num" style="opacity: .65">{{ $fmt($sum['expected_cash']) }}</td></tr>
+                @endif
                 @if ($s->counted_cash !== null)
                     <tr><td>{{ __('Counted cash') }}</td><td class="num">{{ $fmt($s->counted_cash) }}</td></tr>
                     <tr class="cs-strong"><td>{{ __('Difference') }}</td><td class="num">{{ $fmt($s->difference) }}</td></tr>

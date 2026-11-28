@@ -2,6 +2,7 @@
 
 use App\Domain\CashManagement\Actions\AdjustBoxToCount;
 use App\Domain\CashManagement\Actions\CloseCashSession;
+use App\Domain\CashManagement\Actions\EditShiftAmounts;
 use App\Domain\CashManagement\Actions\ReceiveShiftCash;
 use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\Finance\Models\Account;
@@ -18,6 +19,7 @@ use App\Models\User;
 use App\Support\DomainException;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
+use Spatie\Activitylog\Models\Activity;
 
 use function Pest\Livewire\livewire;
 
@@ -122,4 +124,24 @@ it('shows each branch cash on the dashboard and the day close report', function 
     livewire(BranchCashBalances::class)->assertOk()->assertSee($this->location->name)->assertSee($this->branchBox->name)->assertSee('1 · 100.00');
 
     livewire(DailyCashClosePage::class)->assertOk()->assertSee('بانتظار الاستلام')->assertSee('100.00');
+});
+
+it('lets a manager correct the expected and counted cash of a closed shift, logged with the reason', function () {
+    livewire(ViewCashSession::class, ['record' => $this->session->id])
+        ->callAction('editAmounts', ['expected' => 120, 'counted' => 90, 'reason' => 'سند اتسجل على الوردية غلط'])
+        ->assertHasNoActionErrors()->assertSee('سند اتسجل على الوردية غلط')->assertSee('المحسوب من عمليات الوردية');
+
+    $session = $this->session->refresh();
+    expect((float) $session->expected_cash)->toBe(120.0)->and((float) $session->counted_cash)->toBe(90.0)
+        ->and((float) $session->difference)->toBe(-30.0);
+    $shortage = DB::table('journal_entries')->where('source_type', 'cash_session')->where('source_id', $session->id)->value('id');
+    expect((float) DB::table('journal_lines')->where('journal_entry_id', $shortage)->sum('debit'))->toBe(30.0);
+
+    $log = Activity::query()->where('subject_type', 'cash_session')->where('subject_id', $session->id)->latest('id')->first();
+    expect($log->causer_id)->toBe(auth()->id())
+        ->and($log->attribute_changes['old']['counted_cash'] ?? null)->toBe('100.0000')->and($log->attribute_changes['attributes']['counted_cash'] ?? null)->toBe('90.0000');
+
+    app(ReceiveShiftCash::class)->handle($session, 90, $this->main->id);
+    expect(fn () => app(EditShiftAmounts::class)->handle($session->refresh(), 100, 100, 'x'))
+        ->toThrow(DomainException::class, 'ألغِ الاستلام');
 });
