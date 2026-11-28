@@ -4,6 +4,8 @@ namespace App\Domain\CashManagement\Actions;
 
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\CRM\Enums\ContactType;
+use App\Domain\CRM\Models\Contact;
 use App\Domain\Finance\Actions\CreateExpense;
 use App\Domain\Finance\Actions\RecordPayment;
 use App\Domain\Finance\Data\PaymentData;
@@ -56,7 +58,9 @@ final class AddShiftOperation
                 'payment', 'receipt' => app(RecordPayment::class)->handle(new PaymentData(
                     direction: $kind === 'receipt' ? PaymentDirection::In : PaymentDirection::Out, paymentMethodId: $cash->id,
                     amount: Decimal::toDb($amount), contactId: $data['contact_id'] ?? null, counterAccountId: $data['counter_account_id'] ?? null,
-                    locationId: $location, paidAt: $at, cashSessionId: $session->id, autoAllocate: filled($data['contact_id'] ?? null), note: $note,
+                    locationId: $location, paidAt: $at, cashSessionId: $session->id, note: $note,
+                    // a customer / supplier voucher settles their oldest open documents; an employee's just moves their account
+                    autoAllocate: filled($data['contact_id'] ?? null) && Contact::query()->whereKey($data['contact_id'])->value('type') !== ContactType::Employee->value,
                 ))->number,
                 'advance' => app(GiveAdvance::class)->handle(['contact_id' => (int) ($data['contact_id'] ?? 0), 'location_id' => $location,
                     'amount' => Decimal::toDb($amount), 'payment_method_id' => $cash->id, 'advance_date' => $at, 'cash_session_id' => $session->id,

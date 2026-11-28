@@ -213,6 +213,14 @@ it('adds a forgotten operation to a shift: on a closed one the expected and the 
     app(AddShiftOperation::class)->handle($open, 'advance', ['amount' => 20, 'contact_id' => makeEmployee('3000')->id]);
     expect((float) app(CashSessionSummary::class)->summarize($open->refresh())['expected_cash'])->toBe(65.0);
 
+    // a voucher to / from an employee: it moves their account
+    $employee = makeEmployee('3000');
+    livewire(ViewCashSession::class, ['record' => $open->id])
+        ->callAction('addOperation', ['kind' => 'receipt', 'party' => 'employee', 'contact_id' => $employee->id, 'amount' => 40, 'at' => now()->toDateTimeString()])
+        ->assertHasNoActionErrors();
+    expect((float) $employee->refresh()->balance)->toBe(-40.0)
+        ->and((float) app(CashSessionSummary::class)->summarize($open->refresh())['expected_cash'])->toBe(105.0);
+
     // once received: no more
     app(ReceiveBranchCash::class)->handle($this->location->id, 0, null);
     expect(fn () => app(AddShiftOperation::class)->handle($session->refresh(), 'expense', ['amount' => 5]))

@@ -121,7 +121,8 @@ class ViewCashSession extends Page
                         ->options(collect(AddShiftOperation::KINDS)->mapWithKeys(fn (string $k) => [$k => __('cash.operation_kinds.'.$k)])->all())
                         ->afterStateUpdated(fn (Set $set) => $set('contact_id', null)),
                     ToggleButtons::make('party')->label(__('Party'))->inline()->live()->default('supplier')
-                        ->options(fn (Get $get) => ['supplier' => __('Supplier'), 'customer' => __('Customer'), ...($get('kind') === 'payment' ? ['account' => __('Account')] : [])])
+                        ->options(fn (Get $get) => ['supplier' => __('Supplier'), 'customer' => __('Customer'), 'employee' => __('Employee'),
+                            ...($get('kind') === 'payment' ? ['account' => __('Account')] : [])])
                         ->visible(fn (Get $get) => in_array($get('kind'), ['payment', 'receipt'], true))
                         ->afterStateUpdated(fn (Set $set) => $set('contact_id', null)),
                     Select::make('contact_id')->label(fn (Get $get) => $get('kind') === 'advance' ? __('Employee') : __('Name'))->searchable()
@@ -129,7 +130,7 @@ class ViewCashSession extends Page
                         ->visible(fn (Get $get) => $get('kind') === 'advance' || (in_array($get('kind'), ['payment', 'receipt'], true) && $get('party') !== 'account'))
                         ->options(fn (Get $get) => Contact::query()->where('is_active', true)
                             ->whereIn('type', match (true) {
-                                $get('kind') === 'advance' => [ContactType::Employee],
+                                $get('kind') === 'advance', $get('party') === 'employee' => [ContactType::Employee],
                                 $get('party') === 'customer' => [ContactType::Customer, ContactType::Both],
                                 default => [ContactType::Supplier, ContactType::Both],
                             })->orderBy('name')->limit(500)->pluck('name', 'id')),
