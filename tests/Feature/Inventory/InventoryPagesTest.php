@@ -64,7 +64,7 @@ it('totals the quantity on hand under the stock list, for the filtered rows', fu
 
 it('shows insufficient stock as a notification and saves nothing', function () {
     livewire(CreateStockAdjustment::class)
-        ->fillForm(['location_id' => $this->main->id, 'type' => 'damage', 'adjusted_at' => now()->toDateTimeString(),
+        ->fillForm(['location_id' => $this->main->id, 'type' => 'damage', 'reason' => 'وقع واتكسر', 'adjusted_at' => now()->toDateTimeString(),
             'items' => [['variation_id' => $this->variation->id, 'unit_id' => $this->piece->id, 'qty' => 3]]])
         ->call('create')
         ->assertNotified();
@@ -137,4 +137,23 @@ it('shows sale and purchase numbers in the item card without tripping strict mod
         ->and(DocumentNumber::of($purchase))->toBe('PU-3')
         ->and(DocumentNumber::of($draft))->toBe('DR-1')
         ->and(DocumentNumber::of(null))->toBeNull();
+});
+
+it('asks why for found stock and tells the managers what was adjusted', function () {
+    $keeper = User::factory()->create();
+    $keeper->assignRole('storekeeper');
+    $keeper->locations()->attach($this->main->id);
+    $this->actingAs($keeper);
+    $data = ['location_id' => $this->main->id, 'type' => 'increase', 'adjusted_at' => now()->toDateTimeString(),
+        'items' => [['variation_id' => $this->variation->id, 'unit_id' => $this->piece->id, 'qty' => 3]]];
+
+    livewire(CreateStockAdjustment::class)->fillForm($data)->call('create')->assertHasFormErrors(['reason' => 'required']);
+    livewire(CreateStockAdjustment::class)->fillForm([...$data, 'reason' => 'لقيناها في المخزن'])->call('create')->assertHasNoFormErrors();
+
+    $note = $this->admin->notifications()->latest()->first();
+    expect((string) app(StockLedger::class)->onHand($this->variation->id, $this->main->id))->toBe('3.0000')
+        ->and($note)->not->toBeNull()
+        ->and($note->data['title'])->toContain('زيادة')->toContain($this->main->name)
+        ->and($note->data['body'])->toContain('لقيناها في المخزن')->toContain('21.00')
+        ->and($keeper->notifications()->count())->toBe(0);
 });

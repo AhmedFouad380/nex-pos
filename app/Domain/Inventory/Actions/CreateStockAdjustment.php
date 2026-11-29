@@ -2,6 +2,7 @@
 
 namespace App\Domain\Inventory\Actions;
 
+use App\Domain\CashManagement\Services\ShiftLink;
 use App\Domain\Catalog\Models\Unit;
 use App\Domain\Catalog\Models\Variation;
 use App\Domain\Catalog\Services\UnitConverter;
@@ -12,6 +13,7 @@ use App\Domain\Inventory\Enums\StockAdjustmentType;
 use App\Domain\Inventory\Enums\StockMovementType;
 use App\Domain\Inventory\Models\Lot;
 use App\Domain\Inventory\Models\StockAdjustment;
+use App\Domain\Inventory\Services\StockAdjustmentNotifier;
 use App\Domain\Inventory\Services\StockLedger;
 use App\Domain\Shared\Enums\DocumentType;
 use App\Support\Decimal;
@@ -48,7 +50,7 @@ final class CreateStockAdjustment
         $date ??= now();
         $incoming = in_array($type, [StockAdjustmentType::Opening, StockAdjustmentType::Increase], true);
 
-        return DB::transaction(function () use ($locationId, $type, $lines, $date, $reason, $note, $recoveredAmount, $incoming) {
+        $adjustment = DB::transaction(function () use ($locationId, $type, $lines, $date, $reason, $note, $recoveredAmount, $incoming) {
             $adjustment = StockAdjustment::query()->create([
                 'number' => $this->numbers->next(DocumentType::StockAdjustment, $locationId),
                 'location_id' => $locationId,
@@ -107,6 +109,13 @@ final class CreateStockAdjustment
 
             return $adjustment->refresh();
         });
+
+        // the managers learn what changed (not for the old-system import); a failed notification never undoes it
+        if (! ShiftLink::suspended()) {
+            rescue(fn () => app(StockAdjustmentNotifier::class)->created($adjustment));
+        }
+
+        return $adjustment;
     }
 
     private function resolveLot(Variation $variation, StockLineData $line): ?int

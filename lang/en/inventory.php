@@ -1,6 +1,12 @@
 <?php
 
 return [
+    'adjusted' => [
+        'title' => 'Stock adjustment (:type) at :branch — :user',
+        'body' => ':items — value :value — reason: :reason',
+        'more' => 'and :count more items',
+        'open' => 'Open the adjustment',
+    ],
     'errors' => [
         'insufficient_stock' => 'Not enough stock of ":item": requested :requested, available :available.',
         'already_consumed' => 'Cannot reverse: part of the stock of ":item" was already sold or issued. Use a return document instead.',

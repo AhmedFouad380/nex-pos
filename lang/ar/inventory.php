@@ -1,6 +1,12 @@
 <?php
 
 return [
+    'adjusted' => [
+        'title' => 'تسوية مخزون (:type) في :branch — :user',
+        'body' => ':items — القيمة :value — السبب: :reason',
+        'more' => 'و:count أصناف أخرى',
+        'open' => 'عرض التسوية',
+    ],
     'errors' => [
         'insufficient_stock' => 'الكمية غير كافية من ":item": المطلوب :requested والمتاح :available.',
         'already_consumed' => 'لا يمكن إلغاء الحركة لأن جزءًا من رصيد ":item" تم بيعه أو صرفه بالفعل. استخدم مستند مرتجع بدلًا من ذلك.',

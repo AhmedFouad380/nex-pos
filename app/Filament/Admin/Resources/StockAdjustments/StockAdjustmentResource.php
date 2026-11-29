@@ -87,7 +87,9 @@ class StockAdjustmentResource extends Resource
             Select::make('type')->label(__('Adjustment type'))->options(fn () => static::typeOptions())->required()->live()
                 ->default(StockAdjustmentType::Decrease->value),
             DateTimePicker::make('adjusted_at')->label(__('Date'))->default(now())->required()->maxDate(now()->addDay()),
-            TextInput::make('reason')->label(__('Reason'))->maxLength(255)->columnSpan(2),
+            TextInput::make('reason')->label(__('Reason'))->maxLength(255)->columnSpan(2)
+                // the managers are told of every adjustment: they need to know why (opening stock needs no reason)
+                ->required(fn (Get $get) => filled($get('type')) && ($get('type') instanceof StockAdjustmentType ? $get('type') : StockAdjustmentType::tryFrom((string) $get('type'))) !== StockAdjustmentType::Opening),
             TextInput::make('recovered_amount')->label(__('Amount recovered (e.g. insurance)'))->numeric()->minValue(0)
                 ->visible(fn (Get $get) => ! static::isIncoming($get)),
             StockLinesRepeater::make('items', withCost: fn (Get $get) => static::isIncoming($get)),
