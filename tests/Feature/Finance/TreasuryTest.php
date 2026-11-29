@@ -8,6 +8,7 @@ use App\Domain\CashManagement\Actions\OpenCashSession;
 use App\Domain\CashManagement\Actions\ReceiveBranchCash;
 use App\Domain\CashManagement\Models\CashHandover;
 use App\Domain\CashManagement\Services\BranchCash;
+use App\Domain\CashManagement\Services\BranchDrawer;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\AccountTransfer;
@@ -225,4 +226,15 @@ it('adds a forgotten operation to a shift: on a closed one the expected and the 
     app(ReceiveBranchCash::class)->handle($this->location->id, 0, null);
     expect(fn () => app(AddShiftOperation::class)->handle($session->refresh(), 'expense', ['amount' => 5]))
         ->toThrow(DomainException::class);
+});
+
+it('filters the shifts by branch and by cashier', function () {
+    $other = Location::query()->create(['name' => 'فرع تاني', 'code' => 'B2']);
+    $cashier = User::factory()->create();
+    $there = app(OpenCashSession::class)->handle(app(BranchDrawer::class)->for($other->id), $cashier, 0);
+
+    livewire(ListCashSessions::class)->filterTable('location', [$other->id])
+        ->assertCanSeeTableRecords([$there])->assertCanNotSeeTableRecords([$this->session]);
+    livewire(ListCashSessions::class)->filterTable('user_id', [$this->session->user_id])
+        ->assertCanSeeTableRecords([$this->session])->assertCanNotSeeTableRecords([$there]);
 });

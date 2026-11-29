@@ -9,11 +9,13 @@ use App\Filament\Admin\Resources\CashSessions\Pages\ViewCashSession;
 use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\Concerns\HasNavigationCount;
 use App\Filament\NavigationGroup;
+use App\Filament\Support\UserLocations;
 use App\Models\User;
 use Filament\Actions\ViewAction;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -79,11 +81,16 @@ class CashSessionResource extends Resource
                     ->color(fn ($state) => $state === null ? null : ((float) $state < 0 ? 'danger' : ((float) $state > 0 ? 'warning' : 'success'))),
             ])
             ->filters([
+                SelectFilter::make('location')->label(__('Location'))->multiple()->options(fn () => UserLocations::options())
+                    ->query(fn (Builder $query, array $data) => $query->when($data['values'] ?? [], fn (Builder $query, array $ids) => $query
+                        ->whereHas('cashRegister', fn (Builder $register) => $register->whereIn('location_id', $ids)))),
+                // only the people who ever had a shift
+                SelectFilter::make('user_id')->label(__('Cashier'))->multiple()->searchable()
+                    ->options(fn () => User::query()->whereIn('id', CashSession::query()->select('user_id')->distinct())->orderBy('name')->pluck('name', 'id')),
                 SelectFilter::make('status')->label(__('Status'))->options(CashSessionStatus::class),
                 Filter::make('awaiting_receipt')->label(__('Awaiting receipt'))
                     ->query(fn (Builder $query) => $query->awaitingReceipt()),
-                SelectFilter::make('user_id')->label(__('Cashier'))->relationship('user', 'name'),
-            ])
+            ], layout: FiltersLayout::AboveContent)->filtersFormColumns(4)
             ->recordActions([ViewAction::make()]);
     }
 
