@@ -31,13 +31,17 @@ final class PayrollLinesRepeater
 
         return Repeater::make('lines')->label(__('Employees'))->columnSpanFull()
             ->addable(false)->reorderable(false)->deletable()->live()
+            // wide enough to read every amount; the sheet scrolls sideways instead of squeezing the columns
+            ->extraAttributes(['style' => 'overflow-x: auto; padding-bottom: 0.5rem'])
             ->table([
-                TableColumn::make(__('Employee'))->width('13%'),
-                TableColumn::make(__('Open advances')),
-                TableColumn::make(__('Salary')), TableColumn::make(__('Allowances')), TableColumn::make(__('Overtime')),
-                TableColumn::make(__('Bonus')), TableColumn::make(__('Days absent')), TableColumn::make(__('Absence deduction')),
-                TableColumn::make(__('Penalties')), TableColumn::make(__('Other deductions')), TableColumn::make(__('Advance deduction')),
-                TableColumn::make(__('Net')), TableColumn::make(__('Note')),
+                TableColumn::make(__('Employee'))->width('200px'),
+                TableColumn::make(__('Open advances'))->width('130px'),
+                TableColumn::make(__('Salary'))->width('130px'), TableColumn::make(__('Allowances'))->width('120px'),
+                TableColumn::make(__('Overtime'))->width('120px'), TableColumn::make(__('Bonus'))->width('120px'),
+                TableColumn::make(__('Days absent'))->width('110px'), TableColumn::make(__('Absence deduction'))->width('130px'),
+                TableColumn::make(__('Penalties'))->width('120px'), TableColumn::make(__('Other deductions'))->width('130px'),
+                TableColumn::make(__('Advance deduction'))->width('130px'), TableColumn::make(__('Net'))->width('140px'),
+                TableColumn::make(__('Note'))->width('240px'),
             ])
             ->schema([
                 Hidden::make('id'),
