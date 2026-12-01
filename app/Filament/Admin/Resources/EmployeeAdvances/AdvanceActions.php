@@ -44,7 +44,7 @@ final class AdvanceActions
                         ->visible($employee === null),
                     Select::make('location_id')->label(__('Location'))->required()->options(fn () => UserLocations::options())
                         ->default(fn () => ($employee ? $employee()->employeeProfile?->location_id : null) ?? UserLocations::first())
-                        ->live()->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', PaymentActions::defaultBox($get, $branch))),
+                        ->live()->afterStateUpdated(fn (Get $get, Set $set) => PaymentActions::resetSource($get, $set, $branch)),
                     TextInput::make('amount')->label(__('Amount'))->numeric()->minValue(0.01)->required()
                         ->helperText(function (Get $get) use ($employee) {
                             $id = $employee ? $employee()->id : $get('contact_id');
@@ -63,7 +63,8 @@ final class AdvanceActions
                     Select::make('payment_method_id')->label(__('Payment method'))->required()
                         ->options(fn () => PaymentMethod::query()->where('is_active', true)->where('type', '!=', PaymentMethodType::Advance)->orderBy('sort')->pluck('name', 'id'))
                         ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id'))
-                        ->live()->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', PaymentActions::defaultBox($get, $branch))),
+                        ->live()->afterStateUpdated(fn (Get $get, Set $set) => PaymentActions::resetSource($get, $set, $branch)),
+                    PaymentActions::sourceField($branch),
                     PaymentActions::boxField($branch),
                     DateTimePicker::make('advance_date')->label(__('Date'))->default(now())->required(),
                 ]),
@@ -77,7 +78,7 @@ final class AdvanceActions
                     'amount' => $data['amount'],
                     'installment_amount' => $data['installment_amount'] ?? null,
                     'payment_method_id' => (int) $data['payment_method_id'],
-                    'account_id' => PaymentActions::chosenBox($data),
+                    'account_id' => PaymentActions::chosenBox($data, (int) $data['location_id']),
                     'advance_date' => Carbon::parse($data['advance_date']),
                     'note' => $data['note'] ?? null,
                 ]));

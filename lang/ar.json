@@ -1072,5 +1072,9 @@
     "Apart from the drawer: the accountant receives the shifts of the branch into it, and the admin pages pay from it and take into it.": "منفصلة عن الدرج: يستلم فيها المحاسب ورديات الفرع، وتُصرف منها وتُقبض فيها السندات والمصروفات والسلف والمرتبات من لوحة التحكم.",
     ":box is now the box of :branch.": "أصبحت :box خزنة :branch.",
     "Make it a branch drawer": "تعيينها درجًا لفرع",
-    "Share of :branch": "نصيب فرع :branch"
+    "Share of :branch": "نصيب فرع :branch",
+    "Paid from": "الدفع من",
+    "The open shift": "الوردية المفتوحة",
+    "A cash box": "خزنة",
+    "Shift of :cashier — in the drawer now: :amount": "وردية :cashier — في الدرج الآن: :amount"
 }

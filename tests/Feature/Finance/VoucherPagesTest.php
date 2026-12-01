@@ -161,7 +161,9 @@ it('pays a voucher from another box chosen by the accountant, outside the shift;
         ->mountAction('newVoucher')->setActionData(['party' => 'supplier', 'location_id' => $this->location->id])
         ->assertActionDataSet(['account_id' => app(RecordPayment::class)
             ->accountFor(PaymentMethod::query()->findOrFail(cashMethodId()), $this->location->id)])
-        ->setActionData(['contact_id' => $supplier->id, 'amount' => 250, 'account_id' => $custody->id, 'paid_at' => now()->toDateTimeString()])
+        // with the shift open, the money comes from it unless "a box" is picked
+        ->assertActionDataSet(['source' => 'shift'])
+        ->setActionData(['contact_id' => $supplier->id, 'amount' => 250, 'source' => 'box', 'account_id' => $custody->id, 'paid_at' => now()->toDateTimeString()])
         ->callMountedAction()->assertHasNoActionErrors();
 
     $payment = Payment::query()->where('contact_id', $supplier->id)->sole();

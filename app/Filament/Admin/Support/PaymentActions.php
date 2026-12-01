@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Support;
 
+use App\Domain\CashManagement\Models\CashSession;
 use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CRM\Enums\ContactType;
 use App\Domain\CRM\Models\Contact;
@@ -49,7 +50,8 @@ final class PaymentActions
                 Select::make('payment_method_id')->label(__('Payment method'))->required()->live()
                     ->options(fn () => PaymentMethod::query()->where('is_active', true)->where('type', '!=', PaymentMethodType::Advance)->orderBy('sort')->pluck('name', 'id'))
                     ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id'))
-                    ->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', self::defaultBox($get, $location))),
+                    ->afterStateUpdated(fn (Get $get, Set $set) => self::resetSource($get, $set, $location)),
+                self::sourceField($location),
                 self::boxField($location),
                 DateTimePicker::make('paid_at')->label(__('Date'))->default(now())->required(),
                 TextInput::make('reference')->label(__('Reference'))->maxLength(100),
@@ -74,9 +76,17 @@ final class PaymentActions
     public static function boxField(?Closure $location = null): Select
     {
         return Select::make('account_id')->label(__('Cash box'))->searchable()
-            ->options(fn (Get $get) => self::boxOptions(self::defaultBox($get, $location)))
+            ->options(fn (Get $get) => self::boxOptions(self::defaultBox($get, $location), self::fromBoxBesideShift($get, $location) ? self::drawerOf($get, $location) : null))
             ->default(fn (Get $get) => self::defaultBox($get, $location))
             ->disabled(fn () => ! self::mayChooseBox())
+            ->visible(fn (Get $get) => self::showBox($get, $location))
+            // money from a box beside the open shift: name the box, or it would fall back to the drawer
+            ->required(fn (Get $get) => self::mayChooseBox() && self::fromBoxBesideShift($get, $location))
+            ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get, $location) {
+                if (self::fromBoxBesideShift($get, $location) && filled($value) && (int) $value === self::drawerOf($get, $location)) {
+                    $fail(__('cash.errors.box_is_drawer'));
+                }
+            })
             ->live()
             ->helperText(function (Get $get) {
                 $id = $get('account_id');
@@ -89,6 +99,54 @@ final class PaymentActions
             });
     }
 
+    /**
+     * من الوردية / من خزنة: with a shift open at the branch, cash comes out of (or goes into) its drawer — the shift
+     * follows it — or a box apart from it, leaving the shift alone. A box is offered to whoever may choose one, or
+     * when the branch has a box of its own.
+     *
+     * @param  ?Closure(Get): ?int  $location
+     */
+    public static function sourceField(?Closure $location = null): ToggleButtons
+    {
+        return ToggleButtons::make('source')->label(__('Paid from'))->inline()->live()
+            ->options(function (Get $get) use ($location) {
+                $branch = $location ? $location($get) : null;
+
+                return ['shift' => __('The open shift'), ...(self::mayChooseBox() || app(BranchCash::class)->safeFor($branch) ? ['box' => __('A cash box')] : [])];
+            })
+            ->default(fn (Get $get) => app(BranchCash::class)->safeFor($location ? $location($get) : null) ? 'box' : 'shift')
+            ->visible(fn (Get $get) => self::hasOpenShift($get, $location))
+            ->helperText(function (Get $get) use ($location) {
+                $shift = self::openShiftAt($get, $location);
+                if ($shift === null || $get('source') !== 'shift') {
+                    return null;
+                }
+
+                return __('Shift of :cashier — in the drawer now: :amount', ['cashier' => $shift->user?->name,
+                    'amount' => number_format((float) (string) app(BranchCash::class)->drawerNow($shift->cashRegister->location_id), 2)]);
+            })
+            ->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', self::defaultBox($get, $location)));
+    }
+
+    /** After the method or the branch changes: the source and the box start over from their defaults. @param ?Closure(Get): ?int $location */
+    public static function resetSource(Get $get, Set $set, ?Closure $location): void
+    {
+        $set('source', app(BranchCash::class)->safeFor($location ? $location($get) : null) ? 'box' : 'shift');
+        $set('account_id', self::defaultBox($get, $location));
+    }
+
+    /** A shift is open at the branch and the money is cash: it may come from its drawer. @param ?Closure(Get): ?int $location */
+    public static function hasOpenShift(Get $get, ?Closure $location): bool
+    {
+        return self::openShiftAt($get, $location) !== null;
+    }
+
+    /** The box select shows unless the money comes from the open shift. @param ?Closure(Get): ?int $location */
+    public static function showBox(Get $get, ?Closure $location): bool
+    {
+        return ! ($get('source') !== 'box' && self::openShiftAt($get, $location) !== null);
+    }
+
     /** @param ?Closure(Get): ?int $location */
     public static function defaultBox(Get $get, ?Closure $location): ?int
     {
@@ -97,19 +155,56 @@ final class PaymentActions
             return null;
         }
         $branch = $location ? $location($get) : null;
+        if (self::openShiftAt($get, $location) !== null) {
+            return $get('source') === 'box' ? app(BranchCash::class)->safeFor($branch) : self::drawerOf($get, $location);
+        }
 
         // the branch's خزنة when it has one apart from the drawer, else the drawer's box
         return rescue(fn () => app(RecordPayment::class)->defaultAccountFor($method, $branch), null, false);
     }
 
+    /** The open shift of the branch, when the money is cash there. @param ?Closure(Get): ?int $location */
+    private static function openShiftAt(Get $get, ?Closure $location): ?CashSession
+    {
+        $branch = $location ? $location($get) : null;
+        if ($branch === null || ! self::isCash($get('payment_method_id'))) {
+            return null;
+        }
+
+        return app(BranchCash::class)->openShift($branch)?->loadMissing(['user', 'cashRegister']);
+    }
+
+    /** @param ?Closure(Get): ?int $location */
+    private static function drawerOf(Get $get, ?Closure $location): ?int
+    {
+        $branch = $location ? $location($get) : null;
+
+        return $branch ? app(BranchCash::class)->boxFor($branch) : null;
+    }
+
+    /** @param ?Closure(Get): ?int $location */
+    private static function fromBoxBesideShift(Get $get, ?Closure $location): bool
+    {
+        return $get('source') === 'box' && self::openShiftAt($get, $location) !== null;
+    }
+
+    private static function isCash(mixed $methodId): bool
+    {
+        return filled($methodId) && PaymentMethod::query()->whereKey($methodId)->value('type') === PaymentMethodType::Cash;
+    }
+
     /**
-     * The boxes the user works on, plus the branch box the voucher defaults to (shown even when not theirs).
+     * The boxes the user works on, plus the branch box the voucher defaults to (shown even when not theirs); without
+     * the drawer when the money comes from a box beside the open shift.
      *
      * @return array<string, array<int, string>>
      */
-    private static function boxOptions(?int $default): array
+    private static function boxOptions(?int $default, ?int $without = null): array
     {
         $options = AccountOptions::usableMoney();
+        if ($without !== null) {
+            $options = collect($options)->map(fn (array $group) => array_diff_key($group, [$without => true]))->filter()->all();
+        }
         if ($default !== null && ! collect($options)->contains(fn (array $group) => array_key_exists($default, $group))) {
             foreach (AccountOptions::money() as $type => $group) {
                 if (array_key_exists($default, $group)) {
@@ -126,9 +221,16 @@ final class PaymentActions
         return (bool) auth()->user()?->can('cash_register.close_others');
     }
 
-    /** The box chosen in the form, when the user may choose one and it is a box (cash / bank) they work on; else the default. */
-    public static function chosenBox(array $data): ?int
+    /**
+     * The box the money comes from: the branch drawer when it comes from the open shift (the shift follows it), the
+     * box chosen in the form when the user may choose one and it is a box (cash / bank) they work on; else the default.
+     */
+    public static function chosenBox(array $data, ?int $locationId = null): ?int
     {
+        if (($data['source'] ?? null) === 'shift' && $locationId !== null && self::isCash($data['payment_method_id'] ?? null)
+            && app(BranchCash::class)->openShift($locationId) !== null) {
+            return app(BranchCash::class)->boxFor($locationId);
+        }
         $id = $data['account_id'] ?? null;
         if (! self::mayChooseBox() || ! filled($id)) {
             return null;
@@ -147,12 +249,20 @@ final class PaymentActions
             ->icon($direction === PaymentDirection::In ? 'heroicon-o-arrow-down-tray' : 'heroicon-o-arrow-up-tray')
             ->color($direction === PaymentDirection::In ? 'success' : 'warning')
             ->visible(fn () => auth()->user()?->can($permission))
-            ->schema([
-                ...self::fields(),
+            ->schema(fn (Contact $record) => [
+                // the branch the money is paid at: its open shift or a box, never a box picked by chance
+                Select::make('location_id')->label(__('Location'))->options(fn () => UserLocations::options())->required()
+                    ->default(fn () => $record->employeeProfile()->value('location_id') ?? UserLocations::first())->live()
+                    ->afterStateUpdated(fn (Get $get, Set $set) => self::resetSource($get, $set, fn (Get $get) => $get('location_id'))),
+                ...self::fields(location: fn (Get $get) => filled($get('location_id')) ? (int) $get('location_id') : null),
                 Toggle::make('auto_allocate')->label(__('Settle the oldest open invoices automatically'))->default(true)
                     ->helperText(__('Any remainder stays as an advance on the account.')),
             ])
-            ->action(fn (Contact $record, array $data) => self::record($direction, $record->id, null, $data, [], (bool) $data['auto_allocate']));
+            ->action(function (Contact $record, array $data) use ($direction) {
+                $location = (int) $data['location_id'];
+                abort_unless(array_key_exists($location, UserLocations::options()), 403);
+                self::record($direction, $record->id, $location, $data, [], (bool) $data['auto_allocate']);
+            });
     }
 
     /** On a document page: pay (part of) what is due on this document. */
@@ -181,7 +291,7 @@ final class PaymentActions
                 allocations: $allocations,
                 autoAllocate: $auto,
                 counterAccountId: $counterAccountId,
-                accountId: self::chosenBox($data),
+                accountId: self::chosenBox($data, $locationId),
                 reference: $data['reference'] ?? null,
                 chequeNumber: $data['cheque_number'] ?? null,
                 chequeDate: $data['cheque_date'] ?? null,
@@ -251,7 +361,7 @@ final class PaymentActions
                         ->visible(fn (Get $get) => $get('party') === 'account'),
                     Select::make('location_id')->label(__('Location'))->options(fn () => UserLocations::options())
                         ->default(fn () => UserLocations::first())->live()
-                        ->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', self::defaultBox($get, fn (Get $get) => $get('location_id')))),
+                        ->afterStateUpdated(fn (Get $get, Set $set) => self::resetSource($get, $set, fn (Get $get) => $get('location_id'))),
                 ]),
                 ...self::fields(location: fn (Get $get) => filled($get('location_id')) ? (int) $get('location_id') : null),
                 Toggle::make('auto_allocate')->label(__('Settle the oldest open invoices automatically'))->default(true)
@@ -277,6 +387,6 @@ final class PaymentActions
 
     private static function isCheque(mixed $methodId): bool
     {
-        return $methodId && PaymentMethod::query()->whereKey($methodId)->value('type') === PaymentMethodType::Cheque->value;
+        return $methodId && PaymentMethod::query()->whereKey($methodId)->value('type') === PaymentMethodType::Cheque;
     }
 }

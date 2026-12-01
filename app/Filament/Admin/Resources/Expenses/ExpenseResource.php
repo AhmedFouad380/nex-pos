@@ -84,7 +84,7 @@ class ExpenseResource extends Resource
         return $schema->components([
             Section::make()->columnSpanFull()->columns(3)->schema([
                 Select::make('location_id')->label(__('Location'))->options(fn () => self::userLocationOptions())
-                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', PaymentActions::defaultBox($get, self::branchOf(...))))
+                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => PaymentActions::resetSource($get, $set, self::branchOf(...)))
                     ->default(fn () => array_key_first(self::userLocationOptions()))->required(),
                 Select::make('expense_category_id')->label(__('Expense category'))
                     ->options(fn () => ExpenseCategory::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
@@ -100,8 +100,9 @@ class ExpenseResource extends Resource
                     ->options(fn () => PaymentMethod::query()->where('is_active', true)->where('type', '!=', PaymentMethodType::Advance)->orderBy('sort')->pluck('name', 'id'))
                     ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id'))
                     ->required(fn (Get $get) => (bool) $get('pay_now'))->visible(fn (Get $get) => (bool) $get('pay_now'))
-                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => $set('account_id', PaymentActions::defaultBox($get, self::branchOf(...)))),
-                PaymentActions::boxField(self::branchOf(...))->visible(fn (Get $get) => (bool) $get('pay_now')),
+                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => PaymentActions::resetSource($get, $set, self::branchOf(...))),
+                PaymentActions::sourceField(self::branchOf(...))->visible(fn (Get $get) => $get('pay_now') && PaymentActions::hasOpenShift($get, self::branchOf(...))),
+                PaymentActions::boxField(self::branchOf(...))->visible(fn (Get $get) => $get('pay_now') && PaymentActions::showBox($get, self::branchOf(...))),
                 TextInput::make('paid_amount')->label(__('Amount paid'))->numeric()->minValue(0.01)
                     ->placeholder(__('Full amount'))->visible(fn (Get $get) => (bool) $get('pay_now')),
             ]),

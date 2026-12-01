@@ -35,7 +35,7 @@ class ViewExpense extends ViewRecord
                 ->schema(fn (Expense $record) => PaymentActions::fields(fn () => (float) $record->due_total, fn () => $record->location_id))
                 ->action(function (Expense $record, array $data) {
                     DomainGuard::run(fn () => app(CreateExpense::class)->pay($record, (int) $data['payment_method_id'],
-                        (string) min((float) $data['amount'], (float) $record->due_total), PaymentActions::chosenBox($data), Carbon::parse($data['paid_at'] ?? now())));
+                        (string) min((float) $data['amount'], (float) $record->due_total), PaymentActions::chosenBox($data, $record->location_id), Carbon::parse($data['paid_at'] ?? now())));
                     Notification::make()->success()->title(__('Saved'))->send();
                     $this->refreshRecord();
                 }),

@@ -21,7 +21,7 @@ class CreateExpense extends CreateRecord
         abort_unless(array_key_exists((int) $data['location_id'], ExpenseResource::userLocationOptions()), 403);
         $payNow = ($data['pay_now'] ?? false) && filled($data['payment_method_id'] ?? null)
             ? ['payment_method_id' => (int) $data['payment_method_id'], 'amount' => filled($data['paid_amount'] ?? null) ? $data['paid_amount'] : null,
-                'account_id' => PaymentActions::chosenBox($data)]
+                'account_id' => PaymentActions::chosenBox($data, (int) $data['location_id'])]
             : null;
 
         return $this->rescueDomain(fn () => app(CreateExpenseAction::class)->handle([
