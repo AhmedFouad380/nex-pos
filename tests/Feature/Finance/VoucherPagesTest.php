@@ -79,12 +79,27 @@ it('does not take a supplier on the customer option', function () {
     expect(Payment::query()->sole())->contact_id->toBeNull()->counter_account_id->toBe($rent);
 });
 
-it('offers customers and suppliers, plus an account for payments only', function () {
+it('pays an employee from the box and takes money back from them into it', function () {
     $employee = makeEmployee('5000');
 
     livewire(ListPaymentVouchers::class)
-        ->callAction('newVoucher', ($this->voucher)(['party' => 'employee', 'contact_id' => $employee->id, 'amount' => 10]))
-        ->assertHasActionErrors(['party']);
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'employee', 'contact_id' => $employee->id, 'amount' => 100]))
+        ->assertHasNoActionErrors();
+    livewire(ListReceiptVouchers::class)
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'employee', 'contact_id' => $employee->id, 'amount' => 40]))
+        ->assertHasNoActionErrors();
+
+    expect(Payment::query()->where('contact_id', $employee->id)->where('direction', PaymentDirection::Out)->sole()->amount)->toEqual('100.0000')
+        ->and(Payment::query()->where('contact_id', $employee->id)->where('direction', PaymentDirection::In)->sole()->amount)->toEqual('40.0000')
+        ->and((float) $employee->fresh()->balance)->toEqual(60.0);
+
+    // the employee option takes employees only
+    livewire(ListReceiptVouchers::class)
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'employee', 'contact_id' => makeSupplier()->id, 'amount' => 10]));
+    expect(Payment::query()->count())->toBe(2);
+});
+
+it('offers an account for payments only', function () {
     livewire(ListReceiptVouchers::class)
         ->callAction('newVoucher', ($this->voucher)(['party' => 'account', 'amount' => 10]))
         ->assertHasActionErrors(['party']);
