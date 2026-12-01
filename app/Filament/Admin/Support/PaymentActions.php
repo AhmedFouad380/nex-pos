@@ -197,8 +197,8 @@ final class PaymentActions
 
     /**
      * "New voucher" on the receipt / payment voucher pages: money from / to a customer or a supplier,
-     * settling their open documents oldest-first, or from / to an employee; a payment voucher may also go to an account (a bill, a loan,
-     * the owner's drawings…). Salaries and advances have their own screens.
+     * settling their open documents oldest-first, or from / to an employee; or from / to an account (the owner's capital or
+     * current account, a bill, a loan, drawings…). Salaries and advances have their own screens.
      */
     public static function voucher(PaymentDirection $direction): Action
     {
@@ -223,7 +223,7 @@ final class PaymentActions
             ->schema([
                 Grid::make(2)->schema([
                     ToggleButtons::make('party')->label($in ? __('Received from') : __('Paid to'))->inline()->required()->live()
-                        ->options(['customer' => __('Customer'), 'supplier' => __('Supplier'), 'employee' => __('Employee'), ...($in ? [] : ['account' => __('Account')])])
+                        ->options(['customer' => __('Customer'), 'supplier' => __('Supplier'), 'employee' => __('Employee'), 'account' => __('Account')])
                         ->default($in ? 'customer' : 'supplier')
                         ->afterStateUpdated(fn (Set $set) => $set('contact_id', null))->columnSpanFull(),
                     Select::make('contact_id')->label(__('Name'))->searchable()->required()
@@ -244,7 +244,8 @@ final class PaymentActions
                                 default => __('Settled account'),
                             };
                         }),
-                    Select::make('counter_account_id')->label(__('Paid for (account)'))
+                    Select::make('counter_account_id')->label($in ? __('Received on (account)') : __('Paid for (account)'))
+                        ->helperText($in ? __('Money that is not from a customer, supplier or employee: capital or the current account of the owner, an income…') : null)
                         ->options(fn () => AccountOptions::manual())->searchable()->required()
                         ->visible(fn (Get $get) => $get('party') === 'account'),
                     Select::make('location_id')->label(__('Location'))->options(fn () => UserLocations::options())
@@ -256,11 +257,11 @@ final class PaymentActions
                     ->helperText(__('Any remainder stays as an advance on the account.'))
                     ->visible(fn (Get $get) => ! in_array($get('party'), ['account', 'employee'], true)),
             ])
-            ->action(function (array $data) use ($direction, $types, $in) {
+            ->action(function (array $data) use ($direction, $types) {
                 $location = filled($data['location_id'] ?? null) ? (int) $data['location_id'] : null;
                 abort_unless($location === null || array_key_exists($location, UserLocations::options()), 403);
 
-                if (! $in && ($data['party'] ?? null) === 'account') {
+                if (($data['party'] ?? null) === 'account') { // the other side of the entry is the chosen account
                     self::record($direction, null, $location, $data, counterAccountId: (int) $data['counter_account_id']);
 
                     return;

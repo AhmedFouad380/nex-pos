@@ -1060,5 +1060,7 @@
     "One payment voucher per employee, for their net salary; a salary split over branches gets one per branch, from the box of that branch.": "سند صرف لكل موظف بصافي راتبه، والراتب الموزّع على فروع يُصرف بسند لكل فرع من خزنة ذلك الفرع.",
     ":box — balance :balance, salaries :needed": ":box — الرصيد :balance، المرتبات :needed",
     "not enough": "الرصيد لا يكفي",
-    "Own branch": "فرعه"
+    "Own branch": "فرعه",
+    "Received on (account)": "مقبوض على (الحساب)",
+    "Money that is not from a customer, supplier or employee: capital or the current account of the owner, an income…": "مبلغ ليس من عميل أو مورد أو موظف: رأس المال أو جاري الشريك، أو إيراد…"
 }

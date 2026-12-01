@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\Finance\Actions\RecordPayment;
+use App\Domain\Finance\Enums\AccountSubType;
 use App\Domain\Finance\Enums\PaymentDirection;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\Payment;
@@ -99,19 +100,27 @@ it('pays an employee from the box and takes money back from them into it', funct
     expect(Payment::query()->count())->toBe(2);
 });
 
-it('offers an account for payments only', function () {
+it('takes money on an account and pays a bill from an account', function () {
+    // the owner puts cash in the box: the other side of the entry is his capital
+    $capital = Account::query()->where('sub_type', AccountSubType::Capital)->value('id');
     livewire(ListReceiptVouchers::class)
         ->callAction('newVoucher', ($this->voucher)(['party' => 'account', 'amount' => 10]))
-        ->assertHasActionErrors(['party']);
-
-    expect(Payment::query()->count())->toBe(0);
+        ->assertHasActionErrors(['counter_account_id']);
+    livewire(ListReceiptVouchers::class)
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'account', 'counter_account_id' => $capital, 'amount' => 5000]))
+        ->assertHasNoActionErrors();
+    $deposit = Payment::query()->sole();
+    expect($deposit->direction)->toBe(PaymentDirection::In)->and($deposit->contact_id)->toBeNull()
+        ->and($deposit->counter_account_id)->toBe($capital)
+        ->and(accountBalance(AccountSubType::Capital))->toEqual(-5000.0);
+    $this->get(route('vouchers.print', $deposit))->assertOk()->assertSee($deposit->counterAccount->name);
 
     // a bill paid from the drawer: the other side of the entry is the chosen account
     $rent = Account::query()->where('is_postable', true)->where('type', 'expense')->value('id');
     livewire(ListPaymentVouchers::class)
         ->callAction('newVoucher', ($this->voucher)(['party' => 'account', 'counter_account_id' => $rent, 'amount' => 300]))
         ->assertHasNoActionErrors();
-    expect(Payment::query()->sole())->contact_id->toBeNull()->counter_account_id->toBe($rent);
+    expect(Payment::query()->where('direction', PaymentDirection::Out)->sole())->contact_id->toBeNull()->counter_account_id->toBe($rent);
 });
 
 it('lists vouchers only; money taken on an invoice stays on the invoice and its page still opens', function () {
