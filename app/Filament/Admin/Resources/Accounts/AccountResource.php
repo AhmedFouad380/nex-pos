@@ -98,6 +98,9 @@ class AccountResource extends Resource
                 ->helperText(__('Turn off for a heading that only groups other accounts.'))
                 ->disabled(fn (?Account $record) => $record?->is_system),
             Toggle::make('is_active')->label(__('Active'))->default(true),
+            Toggle::make('in_pos')->label(__('Income item at the till'))
+                ->helperText(__('The cashier can take money on it from the point of sale: a receipt voucher on the shift.'))
+                ->visible(fn (Get $get) => in_array($get('type'), [AccountType::Income, AccountType::Income->value], true)),
             TextInput::make('bank_name')->label(__('Bank name'))->maxLength(255)
                 ->visible(fn (Get $get) => $get('sub_type') === AccountSubType::Bank->value || $get('sub_type') === AccountSubType::Bank),
             TextInput::make('account_number')->label(__('Account number'))->maxLength(60)

@@ -4,11 +4,19 @@ use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashRegister;
 use App\Domain\CashManagement\Models\CashSession;
 use App\Domain\Catalog\Models\Category;
+use App\Domain\Finance\Enums\AccountSubType;
+use App\Domain\Finance\Enums\AccountType;
+use App\Domain\Finance\Enums\PaymentDirection;
+use App\Domain\Finance\Models\Account;
+use App\Domain\Finance\Models\JournalLine;
+use App\Domain\Finance\Models\Payment;
 use App\Domain\Foundation\Models\Location;
 use App\Domain\Inventory\Services\StockLedger;
 use App\Domain\Sales\Enums\SaleStatus;
 use App\Domain\Sales\Models\Sale;
 use App\Filament\Admin\Pages\Dashboard;
+use App\Filament\Admin\Resources\PaymentVouchers\Pages\ListPaymentVouchers;
+use App\Filament\Admin\Resources\ReceiptVouchers\Pages\ListReceiptVouchers;
 use App\Filament\Pos\Pages\PointOfSale;
 use App\Models\User;
 use App\Settings\PosSettings;
@@ -148,6 +156,53 @@ it('records cash out and closes the shift with a report', function () {
 
     $closed = $page->instance()->closeShift(70);
     expect($closed['difference'])->toEqual(0)->and($session->refresh()->status)->toBe(CashSessionStatus::Closed);
+});
+
+it('takes cash on an income item from the till: a receipt voucher on the shift, in the drawer until the accountant receives it', function () {
+    $this->cashier->givePermissionTo('cash_register.view_expected');
+    $session = openSession($this->cashier, 100);
+    $page = livewire(PointOfSale::class);
+    expect($page->instance()->bootstrap()['can']['incomeReceipt'])->toBeTrue();
+
+    $other = Account::query()->where('sub_type', AccountSubType::OtherIncome)->sole();
+    $photocopy = Account::query()->create(['code' => '4199', 'name' => 'ايراد مكنه التصوير', 'type' => AccountType::Income, 'parent_id' => $other->parent_id]);
+    $sales = Account::query()->where('sub_type', AccountSubType::Sales)->sole();
+    expect(collect($page->instance()->incomeItems())->pluck('id')->all())->toBe([$other->id]);
+
+    $photocopy->update(['in_pos' => true]);
+    expect(collect($page->instance()->incomeItems())->pluck('name')->all())->toContain('ايراد مكنه التصوير');
+
+    expect($page->instance()->incomeReceipt($sales->id, 50))->toHaveKey('error') // only the ticked income items
+        ->and($page->instance()->incomeReceipt($photocopy->id, 0))->toHaveKey('error');
+    $r = $page->instance()->incomeReceipt($photocopy->id, 35, 'تصوير ورق');
+    expect($r)->toHaveKeys(['number', 'print']);
+
+    $voucher = Payment::query()->sole();
+    expect($voucher->direction)->toBe(PaymentDirection::In)
+        ->and($voucher->counter_account_id)->toBe($photocopy->id)
+        ->and($voucher->cash_session_id)->toBe($session->id)
+        ->and($voucher->location_id)->toBe($this->location->id)
+        ->and((float) $page->instance()->shiftSummary()['expected_cash'])->toEqual(135.0)
+        ->and(JournalLine::query()->where('account_id', $photocopy->id)->sum('credit'))->toEqual(35);
+    // printed on the till's thermal receipt, the A4 voucher still a click away
+    expect($r['print'])->toContain('receipt=1');
+    $this->get($r['print'])->assertOk()->assertViewIs('print.voucher-receipt')->assertSee($voucher->number)->assertSee('ايراد مكنه التصوير')->assertSee('تصوير ورق');
+    $this->get(route('vouchers.print', $voucher))->assertOk()->assertViewIs('finance.voucher');
+    assertLedgerConsistent();
+
+    // on the receipt vouchers page, under the income item; never on the payment vouchers page
+    $this->actingAs(User::query()->firstOrFail());
+    Filament::setCurrentPanel('admin');
+    livewire(ListReceiptVouchers::class)->assertCanSeeTableRecords([$voucher])->assertSee('ايراد مكنه التصوير');
+    livewire(ListPaymentVouchers::class)->assertCanNotSeeTableRecords([$voucher]);
+    $this->actingAs($this->cashier);
+    Filament::setCurrentPanel('pos');
+
+    // without the permission: no button, no voucher
+    $this->cashier->syncRoles([]);
+    $this->cashier->givePermissionTo(['pos.access', 'pos.sell']);
+    expect(livewire(PointOfSale::class)->instance()->bootstrap()['can']['incomeReceipt'])->toBeFalse();
+    expect(fn () => livewire(PointOfSale::class)->instance()->incomeReceipt($photocopy->id, 10))->toThrow(HttpException::class);
 });
 
 it('keeps people without POS access out', function () {

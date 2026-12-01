@@ -71,7 +71,7 @@
                     discountType: null, discountValue: 0, note: '', editingNumber: null,
                     modal: null, tenders: [], toast: null, busy: false, bumped: null, success: null, clock: '',
                     customerQuery: '', customerResults: [], newCustomer: { name: '', mobile: '' },
-                    parked: [], recent: [], summary: null, closing: { counted: 0, note: '' }, movement: { direction: 'in', amount: 0, reason: '' }, advance: { amount: null, installment: null, reason: '' }, myAdvances: [], advanceLimit: null,
+                    parked: [], recent: [], summary: null, closing: { counted: 0, note: '' }, movement: { direction: 'in', amount: 0, reason: '' }, income: { items: [], account: null, amount: null, note: '' }, advance: { amount: null, installment: null, reason: '' }, myAdvances: [], advanceLimit: null,
                     wallet: { pending: [], lines: [], suggested: null }, walletSeen: null, walletCommission: {}, walletLine: {},
 
                     init() {
@@ -300,6 +300,21 @@
                         this.flash((t.out ? '{{ __('Take from the customer') }} ' : '{{ __('Give the customer') }} ') + this.money(this.walletCash(t)) + ' · ' + r.number, 'ok');
                         await this.loadWallet(true);
                     },
+                    async showIncome() {
+                        this.income.items = await this.$wire.incomeItems();
+                        if (this.income.items.length === 1) this.income.account = this.income.items[0].id;
+                        this.modal = 'income';
+                    },
+                    async saveIncome() {
+                        if (this.busy) return;
+                        this.busy = true;
+                        const r = await this.$wire.incomeReceipt(Number(this.income.account), Number(this.income.amount), this.income.note);
+                        this.busy = false;
+                        if (r.error) return this.flash(r.error, 'error');
+                        this.flash('{{ __('Receipt voucher') }} ' + r.number, 'ok');
+                        this.print(r.print);
+                        this.income = { items: this.income.items, account: null, amount: null, note: '' }; this.modal = null;
+                    },
                     async saveMovement() {
                         const r = await this.$wire.cashMovement(this.movement.direction, Number(this.movement.amount), this.movement.reason);
                         if (r.error) return this.flash(r.error, 'error');
@@ -358,6 +373,7 @@
                         <button class="pos-tool" x-show="boot.can.viewSales" @click="showRecent()" title="{{ __('Recent') }}">@svg('heroicon-o-clock')<span>{{ __('Recent') }}</span></button>
                         <button class="pos-tool pos-tool-badged" x-show="boot.can.walletService" @click="showWallet()" title="{{ __('Wallets') }}">@svg('heroicon-o-device-phone-mobile')<span>{{ __('Wallets') }}</span><b class="pos-tool-count" x-show="wallet.pending.length" x-text="wallet.pending.length"></b></button>
                         <button class="pos-tool" x-show="boot.can.requestAdvance" @click="showAdvance()" title="{{ __('Request an advance') }}">@svg('heroicon-o-hand-raised')<span>{{ __('Advance') }}</span></button>
+                        <button class="pos-tool" x-show="boot.can.incomeReceipt" @click="showIncome()" title="{{ __('Income receipt') }}">@svg('heroicon-o-banknotes')<span>{{ __('Income receipt') }}</span></button>
                         <button class="pos-tool" x-show="boot.can.cashMovements" @click="modal = 'movement'" title="{{ __('Cash in / out') }}">@svg('heroicon-o-arrows-right-left')<span>{{ __('Cash in / out') }}</span></button>
                         <button class="pos-tool is-danger" x-show="boot.can.close" @click="showClose()" title="{{ __('Close shift') }}">@svg('heroicon-o-lock-closed')<span>{{ __('Close shift') }}</span></button>
                         @include('filament.pos.help-button')
@@ -555,6 +571,19 @@
                         </template>
                     </table>
                     <p class="pos-muted" x-show="!recent.length">{{ __('Nothing here.') }}</p>
+                </div>
+
+                <div class="pos-modal" x-show="modal === 'income'">
+                    <h3>{{ __('Income receipt') }}</h3>
+                    <p class="pos-muted">{{ __('Cash taken on an income item: it goes into the drawer and the accountant receives it with the shift.') }}</p>
+                    <select class="pos-input" x-model="income.account">
+                        <option value="">{{ __('Income item') }}</option>
+                        <template x-for="i in income.items" :key="i.id"><option :value="i.id" x-text="i.name"></option></template>
+                    </select>
+                    <p class="pos-muted" x-show="!income.items.length">{{ __('No income items are set for the till: tick them in the chart of accounts.') }}</p>
+                    <input class="pos-input" type="number" min="0" step="any" x-model.number="income.amount" placeholder="{{ __('Amount') }}">
+                    <input class="pos-input" x-model="income.note" placeholder="{{ __('Note') }}">
+                    <div class="pos-actions"><button class="pos-btn pos-btn-primary" :disabled="busy || !income.account || !income.amount" @click="saveIncome()">{{ __('Save and print') }}</button></div>
                 </div>
 
                 <div class="pos-modal" x-show="modal === 'movement'">

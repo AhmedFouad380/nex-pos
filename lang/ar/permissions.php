@@ -116,6 +116,7 @@ return [
         'pos.return' => 'مرتجع سريع',
         'pos.reprint' => 'إعادة طباعة',
         'pos.view_sales' => 'عرض فواتير الوردية في نقطة البيع',
+        'pos.income_receipt' => 'سند قبض إيرادات من نقطة البيع',
         'purchases.view' => 'عرض كل المشتريات',
         'purchases.view_own' => 'عرض مشترياته فقط',
         'purchases.create' => 'إضافة فاتورة شراء',

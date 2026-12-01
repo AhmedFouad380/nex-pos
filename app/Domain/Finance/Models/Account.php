@@ -21,6 +21,7 @@ class Account extends Model
     protected $attributes = [
         'is_system' => false,
         'is_postable' => true,
+        'in_pos' => false,
         'is_active' => true,
     ];
 
@@ -33,6 +34,7 @@ class Account extends Model
         'is_system',
         'is_postable',
         'is_active',
+        'in_pos',
         'bank_name',
         'account_number',
         'currency_id',
@@ -47,6 +49,7 @@ class Account extends Model
             'is_system' => 'boolean',
             'is_postable' => 'boolean',
             'is_active' => 'boolean',
+            'in_pos' => 'boolean',
         ];
     }
 

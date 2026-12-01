@@ -27,7 +27,7 @@ return [
             'quotations.manage', 'drafts.manage', 'sales_orders.manage', 'sale_returns.view', 'sale_returns.create',
             'shipments.view', 'shipments.update', 'commission_agents.manage'],
         'pos' => ['pos.sell', 'pos.edit_price', 'pos.edit_discount', 'pos.edit_payment', 'pos.credit_sale',
-            'pos.override_limits', 'pos.return', 'pos.reprint', 'pos.view_sales'],
+            'pos.override_limits', 'pos.return', 'pos.reprint', 'pos.view_sales', 'pos.income_receipt'],
         'purchases' => ['purchases.view', 'purchases.view_own', 'purchases.create', 'purchases.update', 'purchases.void',
             'purchase_orders.manage', 'purchase_requisitions.manage', 'purchase_returns.view', 'purchase_returns.create'],
         'finance' => ['payments.view', 'payments.create', 'payments.update', 'payments.void',
@@ -68,7 +68,7 @@ return [
         ],
         'cashier' => [
             'pos.access', 'pos.sell', 'pos.reprint', 'pos.return', 'advances.request', 'wallet.view', 'wallet.confirm', 'sales.view_own', 'customers.view', 'customers.create',
-            'cash_register.open', 'cash_register.close', 'cash_movements.create', 'drafts.manage', 'quotations.manage',
+            'cash_register.open', 'cash_register.close', 'cash_movements.create', 'pos.income_receipt', 'drafts.manage', 'quotations.manage',
         ],
     ],
 ];

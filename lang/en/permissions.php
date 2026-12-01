@@ -116,6 +116,7 @@ return [
         'pos.return' => 'Pos: return',
         'pos.reprint' => 'Pos: reprint',
         'pos.view_sales' => 'Pos: see the shift invoices',
+        'pos.income_receipt' => 'Pos: take money on an income item (receipt voucher)',
         'purchases.view' => 'Purchases: view',
         'purchases.view_own' => 'Purchases: view own',
         'purchases.create' => 'Purchases: create',

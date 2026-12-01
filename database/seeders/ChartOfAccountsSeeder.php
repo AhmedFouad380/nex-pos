@@ -94,6 +94,7 @@ class ChartOfAccountsSeeder extends Seeder
         $account = Account::query()->firstOrNew(['code' => $code]);
         if (! $account->exists) {
             $account->name = $name; // never overwrite a name the client renamed
+            $account->in_pos = $subType === Sub::OtherIncome; // the cashier's income item, until the client ticks others
         }
         $account->fill([
             'parent_id' => $parent?->id,

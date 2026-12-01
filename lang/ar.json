@@ -1039,5 +1039,13 @@
     "Who works on it": "المستخدمون عليها",
     "Everyone": "الكل",
     "Only these users can pick this box on vouchers, expenses, advances, transfers and cash receipts. Leave empty to open it to everyone.": "لا يختار هذه الخزنة في السندات والمصروفات والسلف والتحويلات واستلام نقدية الفروع إلا هؤلاء المستخدمون. اتركها فارغة لتكون متاحة للجميع.",
-    "Inactive": "غير نشط"
+    "Inactive": "غير نشط",
+    "Income item at the till": "بند إيراد في نقطة البيع",
+    "The cashier can take money on it from the point of sale: a receipt voucher on the shift.": "يستطيع الكاشير تحصيل مبالغ عليه من نقطة البيع، فيُسجَّل سند قبض على الوردية.",
+    "Choose an income item.": "اختر بند الإيراد.",
+    "Income receipt": "سند قبض إيرادات",
+    "Cash taken on an income item: it goes into the drawer and the accountant receives it with the shift.": "مبلغ نقدي يُحصَّل على بند إيراد، فيدخل الدرج ويستلمه المحاسب مع نقدية الوردية.",
+    "Income item": "بند الإيراد",
+    "No income items are set for the till: tick them in the chart of accounts.": "لا توجد بنود إيرادات مفعّلة لنقطة البيع؛ فعّلها من شجرة الحسابات.",
+    "Save and print": "حفظ وطباعة"
 }

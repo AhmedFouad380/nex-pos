@@ -18,8 +18,12 @@ use App\Domain\Catalog\Services\PriceResolver;
 use App\Domain\CRM\Actions\SaveContact;
 use App\Domain\CRM\Enums\ContactType;
 use App\Domain\CRM\Models\Contact;
+use App\Domain\Finance\Actions\RecordPayment;
+use App\Domain\Finance\Data\PaymentData;
+use App\Domain\Finance\Enums\AccountType;
 use App\Domain\Finance\Enums\PaymentDirection;
 use App\Domain\Finance\Enums\PaymentMethodType;
+use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\PaymentMethod;
 use App\Domain\Foundation\Models\Location;
 use App\Domain\Inventory\Models\StockLevel;
@@ -52,6 +56,7 @@ use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Renderless;
 
@@ -131,6 +136,7 @@ class PointOfSale extends Page
                 'multiPay' => $pos->enable_multiple_payments,
                 'card' => $pos->enable_card_payment,
                 'cashMovements' => $user->can('cash_movements.create'),
+                'incomeReceipt' => $user->can('pos.income_receipt'),
                 'close' => $user->can('cash_register.close'),
                 'viewSales' => $user->can('pos.view_sales'),
                 'overrideLimits' => $user->can('pos.override_limits'),
@@ -281,6 +287,50 @@ class PointOfSale extends Page
 
             return ['ok' => true];
         });
+    }
+
+    /** @return list<array{id: int, name: string}> the income items the cashier may take money on (ticked in the chart of accounts) */
+    #[Renderless] // returns data to the page script; nothing on the page to redraw
+    public function incomeItems(): array
+    {
+        abort_unless($this->user()->can('pos.income_receipt'), 403);
+
+        return $this->incomeAccounts()->orderBy('code')->get(['id', 'name'])
+            ->map(fn (Account $a) => ['id' => $a->id, 'name' => $a->name])->all();
+    }
+
+    /**
+     * سند قبض إيرادات: cash taken at the till on an income item. A receipt voucher on the open shift, so it sits in
+     * the drawer, counts in the shift's expected cash and reaches the accountant with the branch cash like any sale.
+     *
+     * @return array{ok?: bool, number?: string, print?: string, error?: string}
+     */
+    public function incomeReceipt(int $accountId, float $amount, ?string $note = null): array
+    {
+        abort_unless($this->user()->can('pos.income_receipt'), 403);
+
+        return $this->attempt(function () use ($accountId, $amount, $note) {
+            $session = $this->requireSession();
+            if ($session->status !== CashSessionStatus::Open) {
+                throw new DomainException(__('cash.errors.session_closed'));
+            }
+            $account = $this->incomeAccounts()->whereKey($accountId)->first() ?? throw new DomainException(__('Choose an income item.'));
+            $cash = PaymentMethod::query()->where('is_active', true)->where('type', PaymentMethodType::Cash)->orderBy('sort')->first()
+                ?? throw new DomainException(__('cash.errors.no_cash_method'));
+
+            $payment = app(RecordPayment::class)->handle(new PaymentData(
+                direction: PaymentDirection::In, paymentMethodId: $cash->id, amount: Decimal::toDb(Decimal::of($amount)),
+                counterAccountId: $account->id, locationId: $this->locationId(), cashSessionId: $session->id, note: $note,
+            ));
+
+            return ['ok' => true, 'number' => $payment->number, 'print' => route('vouchers.print', [$payment, 'receipt' => 1])];
+        });
+    }
+
+    /** @return Builder<Account> */
+    private function incomeAccounts(): Builder
+    {
+        return Account::query()->where('type', AccountType::Income)->where('in_pos', true)->where('is_postable', true)->where('is_active', true);
     }
 
     public function closeShift(float $counted, array $denominations = [], int $cardSlips = 0, ?string $note = null): array

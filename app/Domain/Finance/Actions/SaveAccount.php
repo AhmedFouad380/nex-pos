@@ -18,7 +18,7 @@ final class SaveAccount
 
             if ($account?->is_system) {
                 // only cosmetic fields of a system account may change
-                $account->update(array_intersect_key($data, array_flip(['code', 'name', 'is_active', 'bank_name', 'account_number', 'note'])));
+                $account->update(array_intersect_key($data, array_flip(['code', 'name', 'is_active', 'in_pos', 'bank_name', 'account_number', 'note'])));
 
                 return $account;
             }
@@ -46,6 +46,8 @@ final class SaveAccount
                 'sub_type' => $subType,
                 'is_postable' => (bool) ($data['is_postable'] ?? true),
                 'is_active' => (bool) ($data['is_active'] ?? true),
+                // an income item the cashier may take money on from the till
+                'in_pos' => $type === AccountType::Income && (bool) ($data['is_postable'] ?? true) && (bool) ($data['in_pos'] ?? false),
                 'bank_name' => $data['bank_name'] ?? null,
                 'account_number' => $data['account_number'] ?? null,
                 'note' => $data['note'] ?? null,
