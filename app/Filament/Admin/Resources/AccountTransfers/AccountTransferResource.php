@@ -54,8 +54,8 @@ class AccountTransferResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(2)->components([
-            Select::make('from_account_id')->label(__('From'))->options(fn () => AccountOptions::money())->searchable()->required(),
-            Select::make('to_account_id')->label(__('To'))->options(fn () => AccountOptions::money())->searchable()->required()->different('from_account_id'),
+            Select::make('from_account_id')->label(__('From'))->options(fn () => AccountOptions::usableMoney())->searchable()->required(),
+            Select::make('to_account_id')->label(__('To'))->options(fn () => AccountOptions::usableMoney())->searchable()->required()->different('from_account_id'),
             TextInput::make('amount')->label(__('Amount'))->numeric()->minValue(0.01)->required(),
             DateTimePicker::make('transferred_at')->label(__('Date'))->default(now())->required(),
             Textarea::make('note')->label(__('Note'))->rows(2)->columnSpanFull(),

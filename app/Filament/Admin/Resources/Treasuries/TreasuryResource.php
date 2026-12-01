@@ -15,6 +15,7 @@ use App\Filament\Concerns\AuthorizesWithPermissions;
 use App\Filament\NavigationGroup;
 use App\Filament\Support\AccountOptions;
 use App\Filament\Support\DomainGuard;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
@@ -33,12 +34,14 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
  * الخزن: the cash boxes and banks (accounts with the cash / bank role), their balance and the branches whose
- * drawer posts to them; each opens on its statement. A new box can be made the cash box of a branch.
+ * drawer posts to them; each opens on its statement. A new box can be made the cash box of a branch, and linked to the
+ * users who work on it (nobody linked = everyone).
  */
 class TreasuryResource extends Resource
 {
@@ -131,6 +134,9 @@ class TreasuryResource extends Resource
             TextInput::make('account_number')->label(__('Account number'))->maxLength(60)
                 ->visible(fn (Get $get) => in_array($get('sub_type'), [AccountSubType::Bank->value, AccountSubType::Bank], true)),
             Toggle::make('is_active')->label(__('Active'))->default(true)->visibleOn('edit'),
+            Select::make('user_ids')->label(__('Who works on it'))->multiple()->searchable()->columnSpanFull()
+                ->options(fn () => User::query()->where('is_active', true)->orderBy('name')->pluck('name', 'id'))
+                ->helperText(__('Only these users can pick this box on vouchers, expenses, advances, transfers and cash receipts. Leave empty to open it to everyone.')),
             Textarea::make('note')->label(__('Note'))->columnSpanFull(),
         ]);
     }
@@ -139,8 +145,9 @@ class TreasuryResource extends Resource
     public static function createBox(array $data): Account
     {
         $subType = AccountSubType::from($data['sub_type']);
+        $users = Arr::pull($data, 'user_ids') ?? [];
 
-        return DB::transaction(function () use ($data, $subType) {
+        return DB::transaction(function () use ($data, $subType, $users) {
             $sibling = Account::query()->where('sub_type', $subType)->where('is_postable', true)->whereNotNull('parent_id')
                 ->select('parent_id')->groupBy('parent_id')->orderByRaw('count(*) desc')->value('parent_id');
             $parent = $sibling ? Account::query()->find($sibling) : null;
@@ -152,6 +159,7 @@ class TreasuryResource extends Resource
                 'sub_type' => $subType, 'is_postable' => true, 'is_active' => true,
                 'bank_name' => $data['bank_name'] ?? null, 'account_number' => $data['account_number'] ?? null, 'note' => $data['note'] ?? null,
             ]);
+            $account->users()->sync($users);
             if (filled($data['location_id'] ?? null)) {
                 self::assignAndTell($account, (int) $data['location_id']);
             }
@@ -167,7 +175,9 @@ class TreasuryResource extends Resource
             ->defaultSort('code')
             ->columns([
                 TextColumn::make('code')->label(__('Code'))->searchable()->sortable()->fontFamily('mono'),
-                TextColumn::make('name')->label(__('Name'))->searchable()->weight('bold')
+                TextColumn::make('name')->label(__('Name'))->searchable()->weight('bold')->html()
+                    // an inactive box stays listed (its balance and statement still matter) but no picker offers it
+                    ->formatStateUsing(fn (string $state, Account $record) => e($state).($record->is_active ? '' : ' <span style="margin-inline-start:.5rem;padding:.05rem .5rem;border:1px solid currentColor;border-radius:9999px;font-size:.75rem;font-weight:500;color:var(--danger-500)">'.e(__('Inactive')).'</span>'))
                     ->description(fn (Account $record) => $record->bank_name),
                 TextColumn::make('sub_type')->label(__('Type'))->badge(),
                 TextColumn::make('branches')->label(__('Cash box of branch'))->placeholder('—')->listWithLineBreaks()
@@ -177,6 +187,7 @@ class TreasuryResource extends Resource
 
                         return array_values(array_filter([$now, $next ? __('From the next shift: :branches', ['branches' => $next]) : null])) ?: null;
                     }),
+                TextColumn::make('users.name')->label(__('Who works on it'))->placeholder(__('Everyone'))->badge()->color('gray'),
                 TextColumn::make('balance')->label(__('Balance'))->numeric(2)->sortable()->weight('bold')
                     ->color(fn ($state) => (float) $state < 0 ? 'danger' : null),
                 IconColumn::make('is_active')->label(__('Active'))->boolean()->toggleable(isToggledHiddenByDefault: true),
@@ -186,7 +197,7 @@ class TreasuryResource extends Resource
                     ->query(fn (Builder $query) => $query->whereKey(array_keys(app(BranchCash::class)->branchesByBox()))),
                 SelectFilter::make('sub_type')->label(__('Type'))
                     ->options([AccountSubType::Cash->value => AccountSubType::Cash->getLabel(), AccountSubType::Bank->value => AccountSubType::Bank->getLabel()]),
-                Filter::make('active')->label(__('Active only'))->default()->query(fn (Builder $query) => $query->where('is_active', true)),
+                Filter::make('active')->label(__('Active only'))->query(fn (Builder $query) => $query->where('is_active', true)),
                 Filter::make('with_balance')->label(__('With a balance only'))
                     ->query(fn (Builder $query) => $query->whereRaw('(select coalesce(sum(debit), 0) - coalesce(sum(credit), 0) from journal_lines where journal_lines.account_id = accounts.id) <> 0')),
             ])
@@ -217,10 +228,18 @@ class TreasuryResource extends Resource
                             Carbon::parse($data['date']), $data['note'] ?? null));
                         Notification::make()->success()->title($entry ? __('Box adjusted to the count') : __('The box already matches the count'))->send();
                     }),
-                EditAction::make()->using(fn (Account $record, array $data) => DomainGuard::run(fn () => app(SaveAccount::class)->handle([
-                    'parent_id' => $record->parent_id, 'code' => $record->code, 'type' => $record->type, 'sub_type' => $record->sub_type,
-                    'is_postable' => true, ...$data,
-                ], $record))),
+                EditAction::make()
+                    ->mutateRecordDataUsing(fn (array $data, Account $record) => [...$data, 'user_ids' => $record->users()->pluck('users.id')->all()])
+                    ->using(fn (Account $record, array $data) => DomainGuard::run(fn () => DB::transaction(function () use ($record, $data) {
+                        $users = Arr::pull($data, 'user_ids') ?? [];
+                        $account = app(SaveAccount::class)->handle([
+                            'parent_id' => $record->parent_id, 'code' => $record->code, 'type' => $record->type, 'sub_type' => $record->sub_type,
+                            'is_postable' => true, ...$data,
+                        ], $record);
+                        $account->users()->sync($users);
+
+                        return $account;
+                    }))),
             ]);
     }
 

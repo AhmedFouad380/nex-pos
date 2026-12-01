@@ -17,6 +17,12 @@ final class AccountOptions
         return self::grouped(fn (Builder $q) => $q->whereIn('sub_type', [AccountSubType::Cash, AccountSubType::Bank]));
     }
 
+    /** The boxes and banks the signed-in user works on (the treasury screen links boxes to users). @return array<string, array<int, string>> */
+    public static function usableMoney(): array
+    {
+        return self::grouped(fn (Builder $q) => $q->whereIn('sub_type', [AccountSubType::Cash, AccountSubType::Bank])->usableBy(auth()->user()));
+    }
+
     /** Anything a manual entry or a general voucher may hit (no control accounts). @return array<string, array<int, string>> */
     public static function manual(): array
     {

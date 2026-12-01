@@ -1035,5 +1035,9 @@
     "An employee may not take more advances in a month than this share of their base salary. An employee may have their own limit in their salary data.": "لا يأخذ الموظف في الشهر سلفًا أكثر من هذه النسبة من راتبه الأساسي. ويمكن تحديد نسبة خاصة لأي موظف في بيانات راتبه.",
     "Add an operation": "إضافة عملية",
     "Record a cash operation someone forgot on this shift, from the branch box. On a closed shift the expected cash and the shortage / overage are recalculated.": "سجّل عملية نقدية نُسي تسجيلها على هذه الوردية، من خزنة الفرع. وفي الوردية المقفولة يُعاد حساب المتوقع في الدرج والعجز أو الزيادة.",
-    "Operation added to the shift": "أُضيفت العملية إلى الوردية"
+    "Operation added to the shift": "أُضيفت العملية إلى الوردية",
+    "Who works on it": "المستخدمون عليها",
+    "Everyone": "الكل",
+    "Only these users can pick this box on vouchers, expenses, advances, transfers and cash receipts. Leave empty to open it to everyone.": "لا يختار هذه الخزنة في السندات والمصروفات والسلف والتحويلات واستلام نقدية الفروع إلا هؤلاء المستخدمون. اتركها فارغة لتكون متاحة للجميع.",
+    "Inactive": "غير نشط"
 }

@@ -15,14 +15,18 @@ use App\Domain\Finance\Models\AccountTransfer;
 use App\Domain\Finance\Models\Payment;
 use App\Domain\Foundation\Models\Location;
 use App\Filament\Admin\Pages\Reports\DailyCashClosePage;
+use App\Filament\Admin\Resources\AccountTransfers\Pages\ManageAccountTransfers;
 use App\Filament\Admin\Resources\CashHandovers\Pages\ReceiveBranchCash as ReceiveBranchCashPage;
 use App\Filament\Admin\Resources\CashHandovers\Pages\ViewCashHandover;
 use App\Filament\Admin\Resources\CashSessions\Pages\ListCashSessions;
 use App\Filament\Admin\Resources\CashSessions\Pages\ViewCashSession;
+use App\Filament\Admin\Resources\PaymentVouchers\Pages\ListPaymentVouchers;
 use App\Filament\Admin\Resources\Treasuries\Pages\ManageTreasuries;
 use App\Filament\Admin\Resources\Treasuries\Pages\TreasuryStatement;
 use App\Filament\Admin\Resources\Treasuries\TreasuryResource;
+use App\Filament\Admin\Support\PaymentActions;
 use App\Filament\Admin\Widgets\BranchCashBalances;
+use App\Filament\Support\AccountOptions;
 use App\Models\User;
 use App\Support\DomainException;
 use Filament\Facades\Filament;
@@ -116,6 +120,52 @@ it('takes cash out of a shift still open, which goes on with the rest, and can u
 it('refuses to take more than the drawer holds', function () {
     expect(fn () => app(ReceiveBranchCash::class)->handle($this->location->id, 90, $this->main->id, 20))
         ->toThrow(DomainException::class, '100.00');
+});
+
+it('opens a box to the users linked to it only; a box nobody is linked to stays open to everyone', function () {
+    $accountant = User::factory()->create(['name' => 'المحاسب']);
+    $accountant->givePermissionTo(['admin.access', 'cash_register.close_others', 'account_transfers.manage', 'vouchers.payment', 'payments.view', 'locations.access_all']);
+    $other = User::factory()->create(['name' => 'محاسب آخر']);
+
+    livewire(ManageTreasuries::class)
+        ->callTableAction('edit', $this->main, ['name' => $this->main->name, 'is_active' => true, 'user_ids' => [$accountant->id]])
+        ->assertHasNoTableActionErrors();
+    $theirs = TreasuryResource::createBox(['name' => 'عهدة المحاسب الآخر', 'sub_type' => 'cash', 'user_ids' => [$other->id]]);
+    expect($this->main->users()->pluck('users.id')->all())->toBe([$accountant->id])
+        ->and($theirs->users()->pluck('users.id')->all())->toBe([$other->id]);
+    livewire(ManageTreasuries::class)->assertSee('المحاسب')->assertSee('الكل');
+
+    $this->actingAs($accountant);
+    $usable = collect(AccountOptions::usableMoney())->flatMap(fn (array $group) => array_keys($group))->all();
+    expect($usable)->toContain($this->main->id, $this->branchBox->id)->not->toContain($theirs->id);
+
+    // a box that isn't theirs can't be picked, on a transfer or a voucher; the server side falls back to the branch box
+    livewire(ManageAccountTransfers::class)
+        ->callAction('create', ['from_account_id' => $theirs->id, 'to_account_id' => $this->main->id, 'amount' => 10, 'transferred_at' => now()->toDateTimeString()])
+        ->assertHasActionErrors(['from_account_id']);
+    $before = Payment::query()->count();
+    livewire(ListPaymentVouchers::class)
+        ->callAction('newVoucher', ['party' => 'supplier', 'contact_id' => makeSupplier()->id, 'location_id' => $this->location->id,
+            'payment_method_id' => cashMethodId(), 'account_id' => $theirs->id, 'amount' => 5, 'paid_at' => now()->toDateTimeString()])
+        ->assertHasActionErrors(['account_id']);
+    expect(Payment::query()->count())->toBe($before)
+        ->and(PaymentActions::chosenBox(['account_id' => $theirs->id]))->toBeNull();
+
+    livewire(ListPaymentVouchers::class)
+        ->callAction('newVoucher', ['party' => 'supplier', 'contact_id' => makeSupplier()->id, 'location_id' => $this->location->id,
+            'payment_method_id' => cashMethodId(), 'account_id' => $this->main->id, 'amount' => 5, 'paid_at' => now()->toDateTimeString()]);
+    expect(Payment::query()->latest('id')->first()->account_id)->toBe($this->main->id);
+});
+
+it('keeps an inactive box on the list, marked, and out of every picker', function () {
+    livewire(ManageTreasuries::class)
+        ->callTableAction('edit', $this->main, ['name' => $this->main->name, 'is_active' => false, 'user_ids' => []])
+        ->assertHasNoTableActionErrors();
+
+    livewire(ManageTreasuries::class)->assertCanSeeTableRecords([$this->main, $this->branchBox])->assertSee('غير نشط');
+    $ids = fn (array $options) => collect($options)->flatMap(fn (array $group) => array_keys($group))->all();
+    expect($ids(AccountOptions::usableMoney()))->not->toContain($this->main->id)->toContain($this->branchBox->id)
+        ->and($ids(AccountOptions::money()))->not->toContain($this->main->id);
 });
 
 it('makes a new box the cash box of a branch; with a shift open there, once it closes', function () {

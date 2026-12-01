@@ -74,7 +74,7 @@ final class PaymentActions
     public static function boxField(?Closure $location = null): Select
     {
         return Select::make('account_id')->label(__('Cash box'))->searchable()
-            ->options(fn () => AccountOptions::money())
+            ->options(fn (Get $get) => self::boxOptions(self::defaultBox($get, $location)))
             ->default(fn (Get $get) => self::defaultBox($get, $location))
             ->disabled(fn () => ! self::mayChooseBox())
             ->live()
@@ -101,12 +101,31 @@ final class PaymentActions
         return rescue(fn () => app(RecordPayment::class)->accountFor($method, $branch), null, false);
     }
 
+    /**
+     * The boxes the user works on, plus the branch box the voucher defaults to (shown even when not theirs).
+     *
+     * @return array<string, array<int, string>>
+     */
+    private static function boxOptions(?int $default): array
+    {
+        $options = AccountOptions::usableMoney();
+        if ($default !== null && ! collect($options)->contains(fn (array $group) => array_key_exists($default, $group))) {
+            foreach (AccountOptions::money() as $type => $group) {
+                if (array_key_exists($default, $group)) {
+                    $options[$type] = [$default => $group[$default]] + ($options[$type] ?? []);
+                }
+            }
+        }
+
+        return $options;
+    }
+
     public static function mayChooseBox(): bool
     {
         return (bool) auth()->user()?->can('cash_register.close_others');
     }
 
-    /** The box chosen in the form, when the user may choose one and it is a box (cash / bank); else the default. */
+    /** The box chosen in the form, when the user may choose one and it is a box (cash / bank) they work on; else the default. */
     public static function chosenBox(array $data): ?int
     {
         $id = $data['account_id'] ?? null;
@@ -114,7 +133,8 @@ final class PaymentActions
             return null;
         }
 
-        return Account::query()->whereKey($id)->where('is_postable', true)->whereIn('sub_type', [AccountSubType::Cash, AccountSubType::Bank])->exists()
+        return Account::query()->whereKey($id)->where('is_postable', true)->whereIn('sub_type', [AccountSubType::Cash, AccountSubType::Bank])
+            ->usableBy(auth()->user())->exists()
             ? (int) $id : null;
     }
 

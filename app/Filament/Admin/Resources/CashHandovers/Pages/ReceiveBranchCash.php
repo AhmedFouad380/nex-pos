@@ -98,7 +98,7 @@ class ReceiveBranchCash extends Page
                     TextInput::make('kept_float')->label(__('Float left in the drawer'))->numeric()->minValue(0)->default(0)
                         ->visible(fn () => $this->openShift() === null),
                     Select::make('to_account_id')->label(__('Into box'))->searchable()->required()
-                        ->options(fn () => collect(AccountOptions::money())->map(fn (array $group) => array_diff_key($group, [app(BranchCash::class)->boxFor($this->location) => true]))->all()),
+                        ->options(fn () => collect(AccountOptions::usableMoney())->map(fn (array $group) => array_diff_key($group, [app(BranchCash::class)->boxFor($this->location) => true]))->all()),
                     Textarea::make('note')->label(__('Note'))->rows(2),
                 ])
                 ->action(function (array $data) {
