@@ -66,10 +66,10 @@ final class GeneralLedger
      *
      * @return Collection<int, array{account: Account, depth: int, opening: string, debit: string, credit: string, closing: string}>
      */
-    public function trialBalance(?CarbonInterface $from = null, ?CarbonInterface $to = null): Collection
+    public function trialBalance(?CarbonInterface $from = null, ?CarbonInterface $to = null, ?array $locationIds = null): Collection
     {
-        $before = $from ? $this->sumsByAccount(null, $from->copy()->subDay()) : collect();
-        $period = $this->sumsByAccount($from, $to);
+        $before = $from ? $this->sumsByAccount(null, $from->copy()->subDay(), $locationIds) : collect();
+        $period = $this->sumsByAccount($from, $to, $locationIds);
         $accounts = Account::query()->orderBy('code')->get();
         $children = $accounts->groupBy('parent_id');
 
@@ -102,9 +102,11 @@ final class GeneralLedger
     }
 
     /** @return Collection<int|string, \stdClass> keyed by account_id: d, c, net */
-    private function sumsByAccount(?CarbonInterface $from, ?CarbonInterface $to): Collection
+    /** @param ?list<int> $locationIds only the lines of these branches (null: all) */
+    private function sumsByAccount(?CarbonInterface $from, ?CarbonInterface $to, ?array $locationIds = null): Collection
     {
         return DB::table('journal_lines')
+            ->when($locationIds !== null, fn ($q) => $q->whereIn('location_id', $locationIds))
             ->when($from, fn ($q) => $q->whereDate('entry_date', '>=', $from))
             ->when($to, fn ($q) => $q->whereDate('entry_date', '<=', $to))
             ->groupBy('account_id')

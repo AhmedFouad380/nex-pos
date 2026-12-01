@@ -1076,5 +1076,9 @@
     "Paid from": "الدفع من",
     "The open shift": "الوردية المفتوحة",
     "A cash box": "خزنة",
-    "Shift of :cashier — in the drawer now: :amount": "وردية :cashier — في الدرج الآن: :amount"
+    "Shift of :cashier — in the drawer now: :amount": "وردية :cashier — في الدرج الآن: :amount",
+    "the drawer of this branch": "درج هذا الفرع",
+    "This branch has no box of its own apart from the drawer: set one on the cash boxes page, and the cash comes into it by itself.": "هذا الفرع ليس له خزنة منفصلة عن الدرج؛ حدّدها من شاشة الخزن (تعيينها خزنة لفرع) لتُختار هنا تلقائيًا.",
+    "Shift cash of :branch": "نقدية ورديات :branch",
+    "Shift cash not received yet": "نقدية ورديات لم تُستلم"
 }

@@ -3,6 +3,7 @@
 return [
     'account_sub_type' => [
         'cash' => 'Cash',
+        'shift_cash' => 'Shift cash',
         'bank' => 'Bank',
         'receivable' => 'Receivable',
         'payable' => 'Payable',

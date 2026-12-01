@@ -261,13 +261,14 @@ final class PostingRules
         }
         $draft = new JournalDraft($run->posting_date, __('finance.posting.payroll', ['number' => $run->number, 'month' => $run->periodLabel()]), $run->location_id);
         $employees = $this->accounts->id(Role::EmployeeAccounts);
-        $total = Decimal::of(0);
+        $salaries = $this->salariesAccount();
+        // each line on its branch: a salary borne by several branches is an expense of each of them
         foreach ($run->lines()->orderBy('id')->get() as $line) {
-            $draft->credit($employees, $line->earned, $line->contact_id);
-            $total = $total->plus(Decimal::of($line->earned));
+            $draft->credit($employees, $line->earned, $line->contact_id, null, $line->location_id);
+            $draft->debit($salaries, $line->earned, null, null, $line->location_id);
         }
 
-        return $draft->debit($this->salariesAccount(), $total);
+        return $draft;
     }
 
     /** The salaries expense account; installs whose chart has none fall back to general operating expenses. */

@@ -28,9 +28,10 @@ final class FinancialStatements
      * @return array{sections: list<array{title: string, rows: list<array{code: string, name: string, amount: string}>, total: string}>,
      *     net_sales: string, cost_of_sales: string, gross_profit: string, net_profit: string}
      */
-    public function incomeStatement(CarbonInterface $from, CarbonInterface $to): array
+    /** @param ?list<int> $locationIds only these branches (null: all) */
+    public function incomeStatement(CarbonInterface $from, CarbonInterface $to, ?array $locationIds = null): array
     {
-        $leaves = $this->ledger->trialBalance($from, $to)->filter(fn ($r) => $r['account']->is_postable);
+        $leaves = $this->ledger->trialBalance($from, $to, $locationIds)->filter(fn ($r) => $r['account']->is_postable);
         // period movement, positive in the account's natural direction
         $amount = fn (array $r) => $r['account']->type->isDebitNormal()
             ? Decimal::of($r['debit'])->minus(Decimal::of($r['credit']))
@@ -69,9 +70,9 @@ final class FinancialStatements
      * @return array{sections: list<array{title: string, rows: list<array{code: string, name: string, depth: int, amount: string, heading: bool}>, total: string}>,
      *     earnings: string, balanced: bool}
      */
-    public function balanceSheet(CarbonInterface $asOf): array
+    public function balanceSheet(CarbonInterface $asOf, ?array $locationIds = null): array
     {
-        $rows = $this->ledger->trialBalance(null, $asOf);
+        $rows = $this->ledger->trialBalance(null, $asOf, $locationIds);
         $natural = fn (array $r) => $r['account']->type->isDebitNormal() ? Decimal::of($r['closing']) : Decimal::of($r['closing'])->negated();
 
         $section = function (AccountType $type, string $title) use ($rows, $natural) {

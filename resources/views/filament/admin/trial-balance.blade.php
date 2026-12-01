@@ -11,6 +11,14 @@
     <div class="rp-filters">
         <label><span>{{ __('From') }}</span><input type="date" wire:model.live="from"></label>
         <label><span>{{ __('To') }}</span><input type="date" wire:model.live="to"></label>
+        @if (count($this->locationOptions()) > 1)
+            <label><span>{{ __('Location') }}</span>
+                <select wire:model.live="location">
+                    <option value="">{{ __('All locations') }}</option>
+                    @foreach ($this->locationOptions() as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                </select>
+            </label>
+        @endif
         <label class="check"><input type="checkbox" wire:model.live="hideZero"> {{ __('Hide accounts without balance') }}</label>
         <label class="check"><input type="checkbox" wire:model.live="leavesOnly"> {{ __('Sub-accounts only') }}</label>
     </div>

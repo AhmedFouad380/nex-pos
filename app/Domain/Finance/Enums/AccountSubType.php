@@ -10,6 +10,7 @@ enum AccountSubType: string implements HasLabel
     use EnumHelpers;
 
     case Cash = 'cash';
+    case ShiftCash = 'shift_cash'; // نقدية الورديات: a branch's shifts post here until the accountant receives them into a box — never a box itself
     case Bank = 'bank';
     case Receivable = 'receivable';
     case Payable = 'payable';

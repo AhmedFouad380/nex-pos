@@ -99,8 +99,17 @@ class ReceiveBranchCash extends Page
                         ->helperText(fn () => __('In the drawer now').': '.number_format($this->overview()['drawer'], 2)),
                     TextInput::make('kept_float')->label(__('Float left in the drawer'))->numeric()->minValue(0)->default(0)
                         ->visible(fn () => $this->openShift() === null),
+                    // every box, the branch's own drawer too — marked, since the cash is taken out of it
                     Select::make('to_account_id')->label(__('Into box'))->searchable()->required()
-                        ->options(fn () => collect(AccountOptions::usableMoney())->map(fn (array $group) => array_diff_key($group, [app(BranchCash::class)->boxFor($this->location) => true]))->all()),
+                        ->options(function () {
+                            $drawer = app(BranchCash::class)->boxFor($this->location);
+
+                            return collect(AccountOptions::usableMoney())->map(fn (array $group) => collect($group)
+                                ->map(fn (string $name, int $id) => $id === $drawer ? $name.' — '.__('the drawer of this branch') : $name)->all())->all();
+                        })
+                        ->disableOptionWhen(fn (string $value) => (int) $value === app(BranchCash::class)->boxFor($this->location))
+                        ->helperText(fn () => app(BranchCash::class)->safeFor($this->location) ? null
+                            : __('This branch has no box of its own apart from the drawer: set one on the cash boxes page, and the cash comes into it by itself.')),
                     Textarea::make('note')->label(__('Note'))->rows(2),
                 ])
                 ->action(function (array $data) {

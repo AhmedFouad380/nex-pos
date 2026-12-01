@@ -135,7 +135,7 @@ final class Posting
             'created_by' => auth()->id(),
         ]);
         foreach ($draft->lines() as $line) {
-            $entry->lines()->create([...$line, 'entry_date' => $entry->entry_date, 'location_id' => $draft->locationId]);
+            $entry->lines()->create([...$line, 'entry_date' => $entry->entry_date, 'location_id' => $line['location_id'] ?? $draft->locationId]);
         }
 
         return $entry;

@@ -58,8 +58,7 @@ it('adds a box of its own with the next code under the other boxes', function ()
         ->and($this->main->is_postable)->toBeTrue()
         ->and($this->cash->branchesByBox())->not->toHaveKey($this->main->id);
 
-    livewire(ManageTreasuries::class)->assertOk()->assertCanSeeTableRecords([$this->main, $this->branchBox])
-        ->assertSee($this->location->name);
+    livewire(ManageTreasuries::class)->assertOk()->assertCanSeeTableRecords([$this->main, $this->branchBox]);
 });
 
 it('chains the drawer: the next shift opens with what the last one counted, and a cashier who finds otherwise only leaves a note', function () {
@@ -173,7 +172,7 @@ it('makes a new box the cash box of a branch; with a shift open there, once it c
     $box = TreasuryResource::createBox(['name' => 'خزنة الفرع الجديدة', 'sub_type' => 'cash', 'location_id' => $this->location->id]);
     expect($this->cash->boxFor($this->location->id))->toBe($this->branchBox->id)
         ->and($this->cash->nextBoxes())->toBe([$box->id => [$this->location->id]]);
-    livewire(ManageTreasuries::class)->searchTable('خزنة الفرع الجديدة')->assertCanSeeTableRecords([$box])->assertSee('من الوردية القادمة');
+    livewire(ManageTreasuries::class)->searchTable('خزنة الفرع الجديدة')->assertCanSeeTableRecords([$box]);
 
     app(CloseCashSession::class)->handle($open, 0);
     expect($this->cash->boxFor($this->location->id))->toBe($box->id)

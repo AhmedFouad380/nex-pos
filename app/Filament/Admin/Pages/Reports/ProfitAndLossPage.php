@@ -17,8 +17,6 @@ class ProfitAndLossPage extends ReportPage
 
     protected static ?string $slug = 'reports/profit-and-loss';
 
-    protected static bool $usesLocation = false;
-
     public static function getNavigationLabel(): string
     {
         return __('Profit and loss');
@@ -27,7 +25,7 @@ class ProfitAndLossPage extends ReportPage
     /** @return array<string, mixed> */
     private function statement(): array
     {
-        return app(FinancialStatements::class)->incomeStatement(Carbon::parse($this->from ?? now()->startOfMonth()), Carbon::parse($this->to ?? now()));
+        return app(FinancialStatements::class)->incomeStatement(Carbon::parse($this->from ?? now()->startOfMonth()), Carbon::parse($this->to ?? now()), $this->locationIds());
     }
 
     public function cards(): array

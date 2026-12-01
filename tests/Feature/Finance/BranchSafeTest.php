@@ -41,7 +41,7 @@ beforeEach(function () {
 
 it('keeps the shifts in the drawer: the box gets their cash only when the accountant receives them', function () {
     expect($this->cash->safeFor($this->location->id))->toBe($this->safe->id);
-    livewire(ManageTreasuries::class)->assertSee('خزنة الفرع')->assertSee('درج فرع');
+    livewire(ManageTreasuries::class)->assertSee('خزنة الفرع')->assertSee($this->location->name); // the box of the branch
 
     $tea = makeVariation([], ['sell_price' => 10, 'sell_price_inc_tax' => 10]);
     makePurchase(makeSupplier(), [[$tea, 20, 6]]);

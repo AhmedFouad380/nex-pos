@@ -17,8 +17,6 @@ class BalanceSheetPage extends ReportPage
 
     protected static ?string $slug = 'reports/balance-sheet';
 
-    protected static bool $usesLocation = false;
-
     public static function getNavigationLabel(): string
     {
         return __('Balance sheet');
@@ -27,7 +25,7 @@ class BalanceSheetPage extends ReportPage
     /** @return array<string, mixed> */
     private function sheet(): array
     {
-        return app(FinancialStatements::class)->balanceSheet(Carbon::parse($this->to ?? now()));
+        return app(FinancialStatements::class)->balanceSheet(Carbon::parse($this->to ?? now()), $this->locationIds());
     }
 
     public function cards(): array

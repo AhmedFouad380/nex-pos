@@ -13,7 +13,7 @@ use Carbon\CarbonInterface;
  */
 final class JournalDraft
 {
-    /** @var array<string, array{account_id: int, contact_id: ?int, amount: BigDecimal, memo: ?string}> */
+    /** @var array<string, array{account_id: int, contact_id: ?int, location_id: ?int, amount: BigDecimal, memo: ?string}> */
     private array $lines = [];
 
     public function __construct(
@@ -22,16 +22,18 @@ final class JournalDraft
         public readonly ?int $locationId = null,
     ) {}
 
-    public function debit(int $accountId, BigDecimal|string|int|float $amount, ?int $contactId = null, ?string $memo = null): self
+    /** @param ?int $locationId the branch of this line when it differs from the entry's (a salary borne by several branches) */
+    public function debit(int $accountId, BigDecimal|string|int|float $amount, ?int $contactId = null, ?string $memo = null, ?int $locationId = null): self
     {
         $amount = Decimal::of($amount)->toScale(4, RoundingMode::HalfUp);
         if ($amount->isZero()) {
             return $this;
         }
-        $key = $accountId.'|'.($contactId ?? '');
+        $key = $accountId.'|'.($contactId ?? '').($locationId !== null ? '@'.$locationId : '');
         $this->lines[$key] = [
             'account_id' => $accountId,
             'contact_id' => $contactId,
+            'location_id' => $locationId,
             'amount' => ($this->lines[$key]['amount'] ?? BigDecimal::zero())->plus($amount),
             'memo' => $this->lines[$key]['memo'] ?? $memo,
         ];
@@ -39,9 +41,9 @@ final class JournalDraft
         return $this;
     }
 
-    public function credit(int $accountId, BigDecimal|string|int|float $amount, ?int $contactId = null, ?string $memo = null): self
+    public function credit(int $accountId, BigDecimal|string|int|float $amount, ?int $contactId = null, ?string $memo = null, ?int $locationId = null): self
     {
-        return $this->debit($accountId, Decimal::of($amount)->negated(), $contactId, $memo);
+        return $this->debit($accountId, Decimal::of($amount)->negated(), $contactId, $memo, $locationId);
     }
 
     /** Σ debit − Σ credit; zero when balanced. */
@@ -59,7 +61,7 @@ final class JournalDraft
     /**
      * Saved shape, debit/credit split and zero lines dropped, in a stable order.
      *
-     * @return list<array{account_id: int, contact_id: ?int, debit: string, credit: string, memo: ?string}>
+     * @return list<array{account_id: int, contact_id: ?int, location_id: ?int, debit: string, credit: string, memo: ?string}>
      */
     public function lines(): array
     {
@@ -71,6 +73,7 @@ final class JournalDraft
             $rows[] = [
                 'account_id' => $line['account_id'],
                 'contact_id' => $line['contact_id'],
+                'location_id' => $line['location_id'],
                 'debit' => Decimal::toDb($line['amount']->isPositive() ? $line['amount'] : BigDecimal::zero()),
                 'credit' => Decimal::toDb($line['amount']->isNegative() ? $line['amount']->negated() : BigDecimal::zero()),
                 'memo' => $line['memo'],

@@ -3,6 +3,7 @@
 return [
     'account_sub_type' => [
         'cash' => 'نقدية / خزينة',
+        'shift_cash' => 'نقدية ورديات',
         'bank' => 'بنك',
         'receivable' => 'ذمم مدينة (عملاء)',
         'payable' => 'ذمم دائنة (موردين)',

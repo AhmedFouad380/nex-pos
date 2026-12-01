@@ -265,7 +265,7 @@ final class OperationsReports
      */
     public function moneyMovement(ReportFilter $filter): array
     {
-        $accounts = DB::table('accounts')->whereIn('sub_type', [AccountSubType::Cash->value, AccountSubType::Bank->value])
+        $accounts = DB::table('accounts')->whereIn('sub_type', [AccountSubType::ShiftCash->value, AccountSubType::Cash->value, AccountSubType::Bank->value])
             ->where('is_postable', true)->orderBy('code')->get(['id', 'code', 'name']);
         $ids = $accounts->pluck('id');
         $lines = fn () => DB::table('journal_lines as l')->whereIn('l.account_id', $ids)

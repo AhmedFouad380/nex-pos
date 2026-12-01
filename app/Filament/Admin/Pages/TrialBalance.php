@@ -6,6 +6,8 @@ use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Services\GeneralLedger;
 use App\Filament\Admin\Resources\Accounts\AccountResource;
 use App\Filament\NavigationGroup;
+use App\Filament\Support\UserLocations;
+use App\Models\User;
 use App\Support\Decimal;
 use App\Support\FiscalYear;
 use Brick\Math\BigDecimal;
@@ -29,6 +31,8 @@ class TrialBalance extends Page
     public ?string $from = null;
 
     public ?string $to = null;
+
+    public ?string $location = null;
 
     public bool $hideZero = true;
 
@@ -61,6 +65,7 @@ class TrialBalance extends Page
         $rows = app(GeneralLedger::class)->trialBalance(
             $this->from ? Carbon::parse($this->from) : null,
             $this->to ? Carbon::parse($this->to) : null,
+            $this->locationIds(),
         );
 
         // totals come from the leaves only, so parents aren't counted twice
@@ -89,6 +94,26 @@ class TrialBalance extends Page
             'balanced' => Decimal::of($totals['closing_dr'])->isEqualTo(Decimal::of($totals['closing_cr']))
                 && Decimal::of($totals['debit'])->isEqualTo(Decimal::of($totals['credit'])),
         ];
+    }
+
+    /** @return array<int, string> */
+    public function locationOptions(): array
+    {
+        return UserLocations::options();
+    }
+
+    /** @return ?list<int> the chosen branch, or the user's branches (null = all, for users who see every branch) */
+    public function locationIds(): ?array
+    {
+        $allowed = array_keys($this->locationOptions());
+        if (filled($this->location)) {
+            abort_unless(in_array((int) $this->location, $allowed, true), 403);
+
+            return [(int) $this->location];
+        }
+        $user = auth()->user();
+
+        return $user instanceof User && ($user->isSuperAdmin() || $user->can('locations.access_all')) ? null : $allowed;
     }
 
     public function ledgerUrl(int $accountId): string

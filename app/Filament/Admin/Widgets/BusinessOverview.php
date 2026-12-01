@@ -65,6 +65,7 @@ class BusinessOverview extends StatsOverviewWidget
             $stats[] = Stat::make(__('Customers owe us'), $fmt($balance([AccountSubType::Receivable])))->description($asOf)->color('info');
             $stats[] = Stat::make(__('We owe suppliers'), $fmt(-$balance([AccountSubType::Payable])))->description($asOf)->color('warning');
             $stats[] = Stat::make(__('Cash on hand'), $fmt($balance([AccountSubType::Cash])))->description($asOf);
+            $stats[] = Stat::make(__('Shift cash not received yet'), $fmt($balance([AccountSubType::ShiftCash])))->description($asOf);
             $stats[] = Stat::make(__('In the bank'), $fmt($balance([AccountSubType::Bank])))->description($asOf);
         }
 

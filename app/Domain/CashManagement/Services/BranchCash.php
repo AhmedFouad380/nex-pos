@@ -5,6 +5,8 @@ namespace App\Domain\CashManagement\Services;
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashRegister;
 use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\Finance\Enums\AccountSubType;
+use App\Domain\Finance\Enums\AccountType;
 use App\Domain\Finance\Enums\PaymentMethodType;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\PaymentMethod;
@@ -37,6 +39,44 @@ final class BranchCash
             ?? $method->account_id;
 
         return $id === null ? null : (int) $id;
+    }
+
+    /**
+     * Gives the branch its own نقدية ورديات account (never a box): the account its shifts post to now becomes one —
+     * renamed, switched on — unless other branches share it, in which case a new one is made (only with no shift open,
+     * so a shift's cash stays on one account). Any pending switch of the drawer is dropped. Returns the account, or null
+     * when it had to wait for the open shift.
+     */
+    public function makeShiftAccount(Location $location): ?Account
+    {
+        $current = $this->boxFor($location->id);
+        $account = $current ? Account::query()->find($current) : null;
+        $name = __('Shift cash of :branch', ['branch' => $location->name]);
+        CashRegister::query()->where('location_id', $location->id)->update(['next_cash_account_id' => null]);
+        if ($account?->sub_type === AccountSubType::ShiftCash) {
+            return $account;
+        }
+        $shared = $account && (count($this->branchesByBox()[$account->id] ?? []) > 1 || $account->id === $this->cashMethod()?->account_id);
+        if ($account && ! $shared) {
+            $account->update(['sub_type' => AccountSubType::ShiftCash, 'name' => $name, 'is_active' => true]);
+            Location::query()->where('safe_account_id', $account->id)->update(['safe_account_id' => null]);
+
+            return $account;
+        }
+        if ($this->openShift($location->id)) {
+            return null;
+        }
+        $sibling = Account::query()->where('sub_type', AccountSubType::ShiftCash)->value('parent_id') ?? $account?->parent_id;
+        $codes = Account::query()->where('parent_id', $sibling)->pluck('code')->filter(fn ($c) => ctype_digit((string) $c));
+        $parent = $sibling ? Account::query()->find($sibling) : null;
+        $new = Account::query()->create([
+            'parent_id' => $sibling, 'name' => $name, 'type' => AccountType::Asset, 'sub_type' => AccountSubType::ShiftCash,
+            'code' => $codes->isNotEmpty() ? (string) ($codes->map(fn ($c) => (int) $c)->max() + 1) : ($parent ? $parent->code.'0001' : 'SHIFT-'.$location->id),
+            'is_postable' => true, 'is_active' => true, 'is_system' => false,
+        ]);
+        $this->assign($new, $location->id);
+
+        return $new;
     }
 
     /** خزنة الفرع: the branch's box apart from its drawer, when one is set and active. */

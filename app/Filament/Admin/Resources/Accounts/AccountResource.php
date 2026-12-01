@@ -69,7 +69,7 @@ class AccountResource extends Resource
     /** Sub-types a user may give a new account (the rest belong to the system accounts). @return array<string, string> */
     public static function assignableSubTypes(): array
     {
-        return collect([AccountSubType::Cash, AccountSubType::Bank, AccountSubType::Salaries, AccountSubType::OperatingExpense, AccountSubType::OtherIncome, AccountSubType::Other])
+        return collect([AccountSubType::Cash, AccountSubType::Bank, AccountSubType::ShiftCash, AccountSubType::Salaries, AccountSubType::OperatingExpense, AccountSubType::OtherIncome, AccountSubType::Other])
             ->mapWithKeys(fn (AccountSubType $t) => [$t->value => $t->getLabel()])->all();
     }
 
