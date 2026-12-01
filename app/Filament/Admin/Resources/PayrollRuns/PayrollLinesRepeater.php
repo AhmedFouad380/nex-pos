@@ -22,10 +22,8 @@ final class PayrollLinesRepeater
 {
     public static function make(): Repeater
     {
-        // a floor under each cell: the sheet grows past the screen and scrolls instead of squeezing the amounts
-        $wide = fn (TextInput $input, int $px) => $input->extraAttributes(['style' => "min-width: {$px}px"]);
-        $amount = fn (string $name, int $px = 140) => $wide(TextInput::make($name)->numeric()->minValue(0)->default(0)->live(onBlur: true)
-            ->afterStateUpdated(fn (Get $get, Set $set) => self::recalculate($get, $set)), $px);
+        $amount = fn (string $name) => TextInput::make($name)->numeric()->minValue(0)->default(0)->live(onBlur: true)
+            ->afterStateUpdated(fn (Get $get, Set $set) => self::recalculate($get, $set));
         $absence = function (Get $get, Set $set) {
             $set('absence_deduction', (string) PayrollCalculator::absenceDeduction($get('base_salary'), $get('absence_days')));
             self::recalculate($get, $set);
@@ -34,34 +32,35 @@ final class PayrollLinesRepeater
         return Repeater::make('lines')->label(__('Employees'))->columnSpanFull()
             ->addable(false)->reorderable(false)->deletable()->live()
             // wide enough to read every amount; the sheet scrolls sideways instead of squeezing the columns
-            ->extraAttributes(['style' => 'overflow-x: auto; padding-bottom: 0.5rem'])
+            // (resources/views/filament/admin/payroll-sheet-style.blade.php)
+            ->extraAttributes(['class' => 'payroll-sheet'])
             ->table([
-                TableColumn::make(__('Employee'))->width('200px'),
-                TableColumn::make(__('Open advances'))->width('130px'),
-                TableColumn::make(__('Salary'))->width('130px'), TableColumn::make(__('Allowances'))->width('120px'),
+                TableColumn::make(__('Employee'))->width('240px'),
+                TableColumn::make(__('Open advances'))->width('140px'),
+                TableColumn::make(__('Salary'))->width('140px'), TableColumn::make(__('Allowances'))->width('120px'),
                 TableColumn::make(__('Overtime'))->width('120px'), TableColumn::make(__('Bonus'))->width('120px'),
                 TableColumn::make(__('Days absent'))->width('110px'), TableColumn::make(__('Absence deduction'))->width('130px'),
                 TableColumn::make(__('Penalties'))->width('120px'), TableColumn::make(__('Other deductions'))->width('130px'),
-                TableColumn::make(__('Advance deduction'))->width('130px'), TableColumn::make(__('Net'))->width('140px'),
-                TableColumn::make(__('Note'))->width('240px'),
+                TableColumn::make(__('Advance deduction'))->width('130px'), TableColumn::make(__('Net'))->width('150px'),
+                TableColumn::make(__('Note'))->width('260px'),
             ])
             ->schema([
                 Hidden::make('id'),
                 Hidden::make('contact_id'),
-                $wide(TextInput::make('employee')->disabled()->dehydrated(false), 240),
-                $wide(TextInput::make('open_advances'), 150)->disabled()->dehydrated(false)
+                TextInput::make('employee')->disabled()->dehydrated(false),
+                TextInput::make('open_advances')->disabled()->dehydrated(false)
                     ->extraInputAttributes(fn (Get $get) => (float) $get('open_advances') > 0 ? ['class' => 'text-warning-600 font-bold'] : []),
                 $amount('base_salary')->afterStateUpdated($absence),
                 $amount('allowances'),
                 $amount('overtime'),
                 $amount('bonus'),
-                $amount('absence_days', 100)->maxValue(31)->afterStateUpdated($absence),
+                $amount('absence_days')->maxValue(31)->afterStateUpdated($absence),
                 $amount('absence_deduction'),
                 $amount('penalties'),
                 $amount('other_deductions'),
                 $amount('advance_deduction')->maxValue(fn (Get $get) => (float) $get('open_advances')),
-                $wide(TextInput::make('net'), 160)->disabled()->dehydrated(false)->extraInputAttributes(['class' => 'font-bold']),
-                $wide(TextInput::make('note'), 260)->maxLength(255),
+                TextInput::make('net')->disabled()->dehydrated(false)->extraInputAttributes(['class' => 'font-bold']),
+                TextInput::make('note')->maxLength(255),
             ]);
     }
 

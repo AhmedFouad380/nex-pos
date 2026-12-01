@@ -43,6 +43,7 @@ class AdminPanelProvider extends PanelProvider
             ->databaseNotifications()
             ->navigationGroups(NavigationGroup::class)
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => view('filament.admin.pos-button')->render())
+            ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): string => view('filament.admin.payroll-sheet-style')->render())
             // the fiscal year shown everywhere, and a reminder while an older one is open
             ->renderHook(PanelsRenderHook::FOOTER, fn (): string => view('filament.copyright')->render())
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn (): string => view('filament.admin.fiscal-year.switcher')->render())
