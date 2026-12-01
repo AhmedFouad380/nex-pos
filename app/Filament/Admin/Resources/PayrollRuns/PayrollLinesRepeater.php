@@ -22,8 +22,10 @@ final class PayrollLinesRepeater
 {
     public static function make(): Repeater
     {
-        $amount = fn (string $name) => TextInput::make($name)->numeric()->minValue(0)->default(0)->live(onBlur: true)
-            ->afterStateUpdated(fn (Get $get, Set $set) => self::recalculate($get, $set));
+        // a floor under each cell: the sheet grows past the screen and scrolls instead of squeezing the amounts
+        $wide = fn (TextInput $input, int $px) => $input->extraAttributes(['style' => "min-width: {$px}px"]);
+        $amount = fn (string $name, int $px = 140) => $wide(TextInput::make($name)->numeric()->minValue(0)->default(0)->live(onBlur: true)
+            ->afterStateUpdated(fn (Get $get, Set $set) => self::recalculate($get, $set)), $px);
         $absence = function (Get $get, Set $set) {
             $set('absence_deduction', (string) PayrollCalculator::absenceDeduction($get('base_salary'), $get('absence_days')));
             self::recalculate($get, $set);
@@ -46,20 +48,20 @@ final class PayrollLinesRepeater
             ->schema([
                 Hidden::make('id'),
                 Hidden::make('contact_id'),
-                TextInput::make('employee')->disabled()->dehydrated(false),
-                TextInput::make('open_advances')->disabled()->dehydrated(false)
+                $wide(TextInput::make('employee')->disabled()->dehydrated(false), 240),
+                $wide(TextInput::make('open_advances'), 150)->disabled()->dehydrated(false)
                     ->extraInputAttributes(fn (Get $get) => (float) $get('open_advances') > 0 ? ['class' => 'text-warning-600 font-bold'] : []),
                 $amount('base_salary')->afterStateUpdated($absence),
                 $amount('allowances'),
                 $amount('overtime'),
                 $amount('bonus'),
-                $amount('absence_days')->maxValue(31)->afterStateUpdated($absence),
+                $amount('absence_days', 100)->maxValue(31)->afterStateUpdated($absence),
                 $amount('absence_deduction'),
                 $amount('penalties'),
                 $amount('other_deductions'),
                 $amount('advance_deduction')->maxValue(fn (Get $get) => (float) $get('open_advances')),
-                TextInput::make('net')->disabled()->dehydrated(false)->extraInputAttributes(['class' => 'font-bold']),
-                TextInput::make('note')->maxLength(255),
+                $wide(TextInput::make('net'), 160)->disabled()->dehydrated(false)->extraInputAttributes(['class' => 'font-bold']),
+                $wide(TextInput::make('note'), 260)->maxLength(255),
             ]);
     }
 
