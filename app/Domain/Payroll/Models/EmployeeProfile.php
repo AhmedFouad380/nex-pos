@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Audit\Audited;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Salary data of an employee (a contact of type "employee"). */
 class EmployeeProfile extends Model
@@ -59,6 +60,12 @@ class EmployeeProfile extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class, 'location_id');
+    }
+
+    /** Fixed parts of the salary other branches bear; the rest stays on this employee's branch. @return HasMany<EmployeeSalarySplit, $this> */
+    public function salarySplits(): HasMany
+    {
+        return $this->hasMany(EmployeeSalarySplit::class);
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources\PayrollRuns\Pages;
 
 use App\Domain\Payroll\Actions\GeneratePayroll;
 use App\Domain\Payroll\Services\AdvanceBalances;
+use App\Domain\Payroll\Services\SalarySplit;
 use App\Filament\Admin\Resources\PayrollRuns\PayrollLinesRepeater;
 use App\Filament\Admin\Resources\PayrollRuns\PayrollRunResource;
 use App\Filament\Concerns\HandlesDomainExceptions;
@@ -74,11 +75,17 @@ class CreatePayrollRun extends CreateRecord
         $generator = app(GeneratePayroll::class);
         $advances = app(AdvanceBalances::class);
 
+        $splits = app(SalarySplit::class);
+
         return $generator->eligible($month, filled($locationId) ? (int) $locationId : null)
-            ->mapWithKeys(fn ($employee) => ['employee-'.$employee->id => PayrollLinesRepeater::row(
-                $generator->lineFor($employee, $month), $employee->name,
-                (string) $advances->openTotal($employee, $month->endOfMonth()),
-            )])->all();
+            ->mapWithKeys(function ($employee) use ($generator, $month, $advances, $splits, $locationId) {
+                $home = filled($locationId) ? (int) $locationId : $employee->employeeProfile?->location_id;
+
+                return ['employee-'.$employee->id => PayrollLinesRepeater::row(
+                    [...$generator->lineFor($employee, $month), 'parts' => $splits->partsFor($employee, $home)], $employee->name,
+                    (string) $advances->openTotal($employee, $month->endOfMonth()), $home,
+                )];
+            })->all();
     }
 
     protected function handleRecordCreation(array $data): Model

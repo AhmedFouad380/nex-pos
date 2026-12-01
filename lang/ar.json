@@ -1047,5 +1047,18 @@
     "Cash taken on an income item: it goes into the drawer and the accountant receives it with the shift.": "مبلغ نقدي يُحصَّل على بند إيراد، فيدخل الدرج ويستلمه المحاسب مع نقدية الوردية.",
     "Income item": "بند الإيراد",
     "No income items are set for the till: tick them in the chart of accounts.": "لا توجد بنود إيرادات مفعّلة لنقطة البيع؛ فعّلها من شجرة الحسابات.",
-    "Save and print": "حفظ وطباعة"
+    "Save and print": "حفظ وطباعة",
+    "Salary split over branches": "توزيع الراتب على الفروع",
+    "Add a branch": "إضافة فرع",
+    "Leave it empty when the whole salary is on the branch of the employee.": "اتركه فارغًا إذا كان الراتب كله على فرع الموظف.",
+    "On other branches: :parts — on the branch of the employee: :rest (with every addition and deduction).": "على الفروع الأخرى: :parts — على فرع الموظف: :rest (ومعه كل الإضافات والخصومات).",
+    "All on the branch of the employee": "كله على فرع الموظف",
+    "Split over :count branches": "موزّع على :count فروع",
+    "Fixed amounts other branches pay this month, each by its own voucher from its branch. The rest of the net — with every addition and deduction — stays on the branch of the employee.": "مبالغ ثابتة تتحملها الفروع الأخرى هذا الشهر، يُصرف كلٌّ منها بسند مستقل من خزنة فرعه. وباقي الصافي، ومعه كل الإضافات والخصومات، على فرع الموظف.",
+    "The branch of each employee": "فرع كل موظف",
+    "The box of the branch of each employee": "خزنة فرع كل موظف",
+    "One payment voucher per employee, for their net salary; a salary split over branches gets one per branch, from the box of that branch.": "سند صرف لكل موظف بصافي راتبه، والراتب الموزّع على فروع يُصرف بسند لكل فرع من خزنة ذلك الفرع.",
+    ":box — balance :balance, salaries :needed": ":box — الرصيد :balance، المرتبات :needed",
+    "not enough": "الرصيد لا يكفي",
+    "Own branch": "فرعه"
 }

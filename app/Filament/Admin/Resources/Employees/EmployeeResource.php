@@ -12,12 +12,16 @@ use App\Filament\NavigationGroup;
 use App\Filament\Support\UserLocations;
 use App\Models\User;
 use App\Settings\PayrollSettings;
+use Closure;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -70,8 +74,40 @@ class EmployeeResource extends ContactResource
                 TextInput::make('national_id')->label(__('National ID'))->maxLength(30),
                 TextInput::make('bank_account')->label(__('Bank account'))->maxLength(60),
                 Textarea::make('notes')->label(__('Notes'))->rows(2)->columnSpanFull(),
+                self::salarySplitsField(),
             ]),
         ];
+    }
+
+    /** توزيع الراتب على الفروع: fixed amounts other branches bear; the rest stays on the employee's own branch. */
+    private static function salarySplitsField(): Repeater
+    {
+        $total = fn (Get $get) => collect($get('salarySplits') ?? [])->sum(fn ($row) => (float) ($row['amount'] ?? 0));
+
+        return Repeater::make('salarySplits')->relationship()->label(__('Salary split over branches'))->columnSpanFull()
+            ->addActionLabel(__('Add a branch'))->reorderable(false)->defaultItems(0)->live()
+            ->table([TableColumn::make(__('Location')), TableColumn::make(__('Amount'))->width('220px')])
+            ->schema([
+                Select::make('location_id')->options(fn () => UserLocations::options())->required()->distinct()
+                    ->disableOptionWhen(fn (string $value, Get $get) => (int) $value === (int) $get('../../location_id')),
+                TextInput::make('amount')->numeric()->minValue(0.01)->required()->live(onBlur: true),
+            ])
+            ->helperText(function (Get $get) use ($total) {
+                $salary = (float) $get('base_salary');
+                $parts = $total($get);
+                if ($parts <= 0) {
+                    return __('Leave it empty when the whole salary is on the branch of the employee.');
+                }
+
+                return __('On other branches: :parts — on the branch of the employee: :rest (with every addition and deduction).',
+                    ['parts' => number_format($parts, 2), 'rest' => number_format($salary - $parts, 2)]);
+            })
+            ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get, $total) {
+                if ($total($get) > (float) $get('base_salary')) {
+                    $fail(__('payroll.errors.split_exceeds_salary', ['parts' => number_format($total($get), 2),
+                        'salary' => number_format((float) $get('base_salary'), 2)]));
+                }
+            });
     }
 
     protected static function extraInfolistComponents(): array
@@ -96,6 +132,10 @@ class EmployeeResource extends ContactResource
                     ->state(fn (Contact $record) => (string) app(AdvanceBalances::class)->openTotal($record))->numeric(2)
                     ->color(fn ($state) => (float) $state > 0 ? 'warning' : null),
                 TextEntry::make('employeeProfile.national_id')->label(__('National ID'))->placeholder('—'),
+                TextEntry::make('salary_split')->label(__('Salary split over branches'))->columnSpanFull()->listWithLineBreaks()
+                    ->state(fn (Contact $record) => $record->employeeProfile?->salarySplits()->with('location')->get()
+                        ->map(fn ($split) => $split->location->name.': '.number_format((float) $split->amount, 2))->all() ?: null)
+                    ->placeholder(__('All on the branch of the employee')),
             ]),
         ];
     }

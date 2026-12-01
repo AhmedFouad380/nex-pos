@@ -11,10 +11,10 @@ final class PayrollTotals
 {
     public function refresh(PayrollRun $run): PayrollRun
     {
-        $lines = $run->lines()->get();
+        $lines = $run->lines()->with('parts')->get();
         $sum = fn (string $column) => $lines->reduce(fn ($total, $line) => $total->plus(Decimal::of($line->{$column})), Decimal::of(0));
-        $paid = $lines->filter(fn ($line) => $line->payment_id !== null)
-            ->reduce(fn ($total, $line) => $total->plus(Decimal::of($line->net)), Decimal::of(0));
+        // a salary split over branches is paid part by part
+        $paid = $lines->reduce(fn ($total, $line) => $total->plus($line->paidAmount()), Decimal::of(0));
 
         $status = $run->status;
         if ($status->isPosted()) {

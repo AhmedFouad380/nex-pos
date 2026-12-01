@@ -27,6 +27,7 @@ beforeEach(function () {
     seedBaseData();
     $this->location = Location::query()->firstOrFail();
     $this->month = Carbon::parse('2026-10-01');
+    fundBox();
     $this->employee = function (string $salary, array $profile = [], array $contact = []): Contact {
         $employee = app(SaveContact::class)->handle(['type' => 'employee', 'name' => 'موظف '.uniqid(), ...$contact]);
         $employee->employeeProfile()->create(['location_id' => $this->location->id, 'base_salary' => $salary, ...$profile]);

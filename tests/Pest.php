@@ -9,6 +9,8 @@ use App\Domain\Catalog\Models\Unit;
 use App\Domain\Catalog\Models\Variation;
 use App\Domain\CRM\Actions\SaveContact;
 use App\Domain\CRM\Models\Contact;
+use App\Domain\Finance\Actions\RecordJournalEntry;
+use App\Domain\Finance\Actions\RecordPayment;
 use App\Domain\Finance\Enums\AccountSubType;
 use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\PaymentMethod;
@@ -173,4 +175,18 @@ function makeEmployee(string $salary, array $profile = []): Contact
     $employee->employeeProfile()->create(['location_id' => Location::query()->firstOrFail()->id, 'base_salary' => $salary, ...$profile]);
 
     return $employee->refresh();
+}
+
+/** Puts cash in a branch's cash box (owner's capital), so salaries and other payouts have something to come from. */
+function fundBox(float|int $amount = 100000, ?int $locationId = null): int
+{
+    $locationId ??= Location::query()->firstOrFail()->id;
+    $box = app(RecordPayment::class)
+        ->accountFor(PaymentMethod::query()->findOrFail(cashMethodId()), $locationId);
+    $capital = Account::query()->where('sub_type', AccountSubType::Capital)->value('id');
+    app(RecordJournalEntry::class)->handle(now()->subYear(), 'رأس مال', [
+        ['account_id' => $box, 'debit' => $amount], ['account_id' => $capital, 'credit' => $amount],
+    ], $locationId);
+
+    return $box;
 }

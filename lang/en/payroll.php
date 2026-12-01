@@ -2,6 +2,7 @@
 
 return [
     'salary_for' => 'Salary for :month - :number',
+    'branch_part' => ':branch branch share',
     'advance_note' => 'Advance :number',
     'legacy_profile_note' => 'Created from the employee account of the old system.',
     'legacy_advance_note' => 'From the old system: payment voucher :number.',
@@ -27,6 +28,12 @@ return [
         'advance_exceeds_open' => 'The advance deduction for :name is more than their open advances (:open).',
         'has_payments' => 'Salaries of this payroll were paid. Void those payment vouchers first.',
         'nothing_to_pay' => 'Every salary is already paid.',
+        'split_on_home' => 'The split of :name\'s salary lists their own branch; the rest stays there by itself, so take it out.',
+        'split_branch_twice' => 'Branch :branch appears twice in the split of :name\'s salary.',
+        'split_exceeds_net' => ':name\'s net (:net) is less than the parts other branches bear (:parts); deductions come off their own branch, so lower the split for this month.',
+        'split_exceeds_salary' => 'The parts on other branches (:parts) are more than the salary (:salary).',
+        'box_not_allowed' => 'You may not pay from this box.',
+        'box_not_enough' => ':box holds :balance, not enough for the salaries paid from it (:needed).',
         'not_linked' => 'Your account is not linked to an employee. Ask a manager to link it in the salary data.',
         'request_pending' => 'There is already an advance request waiting for approval.',
         'request_not_pending' => 'This request has already been decided.',

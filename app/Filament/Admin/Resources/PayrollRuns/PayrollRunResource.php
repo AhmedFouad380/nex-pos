@@ -123,7 +123,7 @@ class PayrollRunResource extends Resource
             ]),
             Section::make(__('Employees'))->columnSpanFull()->schema([
                 RepeatableEntry::make('lines')->hiddenLabel()
-                    ->state(fn (PayrollRun $record) => $record->lines->sortBy('contact.name')->values())
+                    ->state(fn (PayrollRun $record) => $record->lines()->with(['contact', 'payment', 'parts.location', 'parts.payment'])->get()->sortBy('contact.name')->values())
                     ->table([
                         TableColumn::make(__('Employee')), TableColumn::make(__('Salary')), TableColumn::make(__('Additions')),
                         TableColumn::make(__('Deductions')), TableColumn::make(__('Earned')), TableColumn::make(__('Advance')),
@@ -140,8 +140,12 @@ class PayrollRunResource extends Resource
                         TextEntry::make('earned')->numeric(2),
                         TextEntry::make('advance_deduction')->numeric(2),
                         TextEntry::make('net')->numeric(2)->weight('bold'),
-                        TextEntry::make('payment.number')->placeholder(fn (PayrollLine $r) => $r->isPaid() ? '—' : __('Not paid'))
-                            ->url(fn (PayrollLine $r) => $r->payment_id ? route('vouchers.print', $r->payment_id) : null, true),
+                        TextEntry::make('payment.number')->placeholder(fn (PayrollLine $r) => $r->homePaid() ? '—' : __('Not paid'))
+                            ->url(fn (PayrollLine $r) => $r->payment_id ? route('vouchers.print', $r->payment_id) : null, true)
+                            // a salary split over branches: each branch's part and its voucher
+                            ->helperText(fn (PayrollLine $r) => $r->parts->isEmpty() ? null : $r->parts
+                                ->map(fn ($part) => $part->location->name.': '.number_format((float) $part->amount, 2).' — '.($part->payment->number ?? __('Not paid')))
+                                ->prepend(__('Own branch').': '.number_format((float) (string) $r->homeAmount(), 2))->implode(' · ')),
                     ]),
             ]),
         ]);

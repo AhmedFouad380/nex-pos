@@ -12,6 +12,7 @@ use App\Domain\Payroll\Models\PayrollRun;
 use App\Domain\Payroll\Services\AdvanceBalances;
 use App\Domain\Payroll\Services\PayrollCalculator;
 use App\Domain\Payroll\Services\PayrollTotals;
+use App\Domain\Payroll\Services\SalarySplit;
 use App\Domain\Shared\Enums\DocumentType;
 use App\Support\Decimal;
 use App\Support\DomainException;
@@ -33,6 +34,7 @@ final class GeneratePayroll
         private readonly DocumentNumberGenerator $numbers,
         private readonly AdvanceBalances $advances,
         private readonly PayrollTotals $totals,
+        private readonly SalarySplit $splits,
     ) {}
 
     /**
@@ -65,7 +67,7 @@ final class GeneratePayroll
             ]);
 
             foreach ($employees as $employee) {
-                $run->lines()->create($this->lineFor($employee, $period));
+                $this->addLine($run, $employee, $period);
             }
             if ($lines !== null) { // same checks as editing a draft
                 $edited = $run->lines()->get()->mapWithKeys(fn (PayrollLine $line) => [$line->id => $lines[$line->contact_id]])->all();
@@ -75,6 +77,15 @@ final class GeneratePayroll
 
             return $this->totals->refresh($run);
         });
+    }
+
+    /** A line for the employee, with the parts other branches bear of their salary. */
+    public function addLine(PayrollRun $run, Contact $employee, CarbonImmutable $period): PayrollLine
+    {
+        $line = $run->lines()->create($this->lineFor($employee, $period));
+        $this->splits->sync($line, $this->splits->partsFor($employee, $run->location_id ?? $employee->employeeProfile?->location_id));
+
+        return $line;
     }
 
     /** @return array<string, mixed> */

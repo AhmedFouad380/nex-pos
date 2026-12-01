@@ -6,6 +6,7 @@ use App\Domain\CRM\Models\Contact;
 use App\Domain\Finance\Models\Payment;
 use App\Support\Audit\Audited;
 use App\Support\Decimal;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -68,10 +69,45 @@ class PayrollLine extends Model
         ];
     }
 
-    /** Handed over: has a live payout voucher, or there was nothing to hand over. */
+    /**
+     * Handed over: the employee's own branch part has a live voucher (or nothing to hand over) and so has every
+     * part another branch bears.
+     */
     public function isPaid(): bool
     {
-        return $this->payment_id !== null || ! Decimal::of($this->net)->isPositive();
+        return $this->homePaid() && $this->parts->every(fn (PayrollLinePart $part) => $part->payment_id !== null || ! Decimal::of($part->amount)->isPositive());
+    }
+
+    /** The net left on the employee's own branch once the other branches' parts are taken out. */
+    public function homeAmount(): BigDecimal
+    {
+        return $this->parts->reduce(fn (BigDecimal $left, PayrollLinePart $part) => $left->minus(Decimal::of($part->amount)), Decimal::of($this->net));
+    }
+
+    public function homePaid(): bool
+    {
+        return $this->payment_id !== null || ! $this->homeAmount()->isPositive();
+    }
+
+    /** What has been handed over so far: the own branch part once paid, plus each paid part. */
+    public function paidAmount(): BigDecimal
+    {
+        $paid = $this->payment_id !== null ? BigDecimal::max($this->homeAmount(), Decimal::of(0)) : Decimal::of(0);
+
+        return $this->parts->filter(fn (PayrollLinePart $part) => $part->payment_id !== null)
+            ->reduce(fn (BigDecimal $sum, PayrollLinePart $part) => $sum->plus(Decimal::of($part->amount)), $paid);
+    }
+
+    /** The branch the rest of the salary sits on: the payroll's branch, else the employee's. */
+    public function homeLocationId(): ?int
+    {
+        return $this->run->location_id ?? $this->contact->employeeProfile?->location_id;
+    }
+
+    /** @return HasMany<PayrollLinePart, $this> */
+    public function parts(): HasMany
+    {
+        return $this->hasMany(PayrollLinePart::class);
     }
 
     /** @return BelongsTo<PayrollRun, $this> */

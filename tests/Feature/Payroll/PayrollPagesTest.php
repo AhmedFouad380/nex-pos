@@ -77,6 +77,7 @@ it('lists advances, repays one in cash and voids a fresh one', function () {
 });
 
 it('runs a month: create, edit lines, approve, pay all, print', function () {
+    fundBox();
     $employee = makeEmployee('3000');
     makeEmployee('4500');
     app(GiveAdvance::class)->handle(['contact_id' => $employee->id, 'location_id' => $this->location->id,

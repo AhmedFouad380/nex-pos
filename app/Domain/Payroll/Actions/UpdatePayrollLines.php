@@ -7,6 +7,7 @@ use App\Domain\Payroll\Models\PayrollLine;
 use App\Domain\Payroll\Models\PayrollRun;
 use App\Domain\Payroll\Services\PayrollCalculator;
 use App\Domain\Payroll\Services\PayrollTotals;
+use App\Domain\Payroll\Services\SalarySplit;
 use App\Support\Decimal;
 use App\Support\DomainException;
 use Carbon\CarbonImmutable;
@@ -19,6 +20,7 @@ final class UpdatePayrollLines
     public function __construct(
         private readonly PayrollTotals $totals,
         private readonly GeneratePayroll $generator,
+        private readonly SalarySplit $splits,
     ) {}
 
     /**
@@ -52,6 +54,10 @@ final class UpdatePayrollLines
                 }
                 $line->update([...$values, 'earned' => Decimal::toDb($earned), 'net' => Decimal::toDb($net),
                     'note' => $lines[$id]['note'] ?? null]);
+                if (array_key_exists('parts', $lines[$id])) { // the branches' parts, as edited for this month
+                    $this->splits->sync($line, (array) ($lines[$id]['parts'] ?? []));
+                }
+                $this->splits->assertCovered($line);
             }
 
             if (filled($header['posting_date'] ?? null)) {
@@ -78,7 +84,7 @@ final class UpdatePayrollLines
             $period = CarbonImmutable::parse($run->period);
             $employees = $this->generator->eligible($period, $run->location_id, $contactIds);
             foreach ($employees as $employee) {
-                $run->lines()->create($this->generator->lineFor($employee, $period));
+                $this->generator->addLine($run, $employee, $period);
             }
             $this->totals->refresh($run);
 

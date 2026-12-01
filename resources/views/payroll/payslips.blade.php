@@ -51,6 +51,9 @@
             <div style="text-align: end" class="muted">
                 <div>{{ $run->number }}</div>
                 @if ($line->payment)<div>{{ __('Payment voucher') }}: {{ $line->payment->number }}</div>@endif
+                @foreach ($line->parts as $part){{-- a salary split over branches: each branch's share and its voucher --}}
+                    <div>{{ $part->location->name }}: {{ number_format((float) $part->amount, 2) }}@if ($part->payment) — {{ $part->payment->number }}@endif</div>
+                @endforeach
             </div>
         </div>
         <div class="who">

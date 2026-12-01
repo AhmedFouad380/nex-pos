@@ -60,7 +60,9 @@ use App\Domain\Payroll\Models\AdvanceRequest;
 use App\Domain\Payroll\Models\EmployeeAdvance;
 use App\Domain\Payroll\Models\EmployeeAdvanceSettlement;
 use App\Domain\Payroll\Models\EmployeeProfile;
+use App\Domain\Payroll\Models\EmployeeSalarySplit;
 use App\Domain\Payroll\Models\PayrollLine;
+use App\Domain\Payroll\Models\PayrollLinePart;
 use App\Domain\Payroll\Models\PayrollRun;
 use App\Domain\Printing\Models\InvoiceLayout;
 use App\Domain\Printing\Models\LabelTemplate;
@@ -132,7 +134,9 @@ final class MorphMap
             'advance_request' => AdvanceRequest::class,
             'employee_advance_settlement' => EmployeeAdvanceSettlement::class,
             'employee_profile' => EmployeeProfile::class,
+            'employee_salary_split' => EmployeeSalarySplit::class,
             'payroll_line' => PayrollLine::class,
+            'payroll_line_part' => PayrollLinePart::class,
             'payroll' => PayrollRun::class,
             'invoice_layout' => InvoiceLayout::class,
             'journal_entry' => JournalEntry::class,

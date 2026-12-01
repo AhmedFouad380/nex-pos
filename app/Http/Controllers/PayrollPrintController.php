@@ -38,7 +38,7 @@ class PayrollPrintController
         // same branch limits as the payroll screens
         abort_unless(PayrollRunResource::getEloquentQuery()->whereKey($run->id)->exists(), 404);
 
-        $run->load(['lines.contact.employeeProfile', 'lines.payment', 'location', 'creator', 'approver']);
+        $run->load(['lines.contact.employeeProfile', 'lines.payment', 'lines.parts.location', 'lines.parts.payment', 'location', 'creator', 'approver']);
         $settings = app(GeneralSettings::class);
 
         return [

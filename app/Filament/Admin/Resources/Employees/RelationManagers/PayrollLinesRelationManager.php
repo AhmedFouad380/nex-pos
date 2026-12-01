@@ -39,7 +39,7 @@ class PayrollLinesRelationManager extends RelationManager
         [$from, $to] = FiscalYear::range();
 
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with('run')
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['run', 'parts'])
                 ->whereHas('run', fn (Builder $run) => $run->whereBetween('period', [$from->toDateString(), $to->toDateString()])))
             ->defaultSort('id', 'desc')
             ->columns([

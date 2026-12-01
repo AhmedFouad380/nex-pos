@@ -9,6 +9,7 @@ use App\Domain\Payroll\Enums\PayrollStatus;
 use App\Domain\Payroll\Models\PayrollRun;
 use App\Domain\Payroll\Services\AdvanceBalances;
 use App\Domain\Payroll\Services\PayrollTotals;
+use App\Domain\Payroll\Services\SalarySplit;
 use App\Support\Decimal;
 use App\Support\DomainException;
 use Brick\Math\BigDecimal;
@@ -34,9 +35,12 @@ final class ApprovePayroll
             if ($run->voided_at !== null || $run->status !== PayrollStatus::Draft) {
                 throw new DomainException(__('payroll.errors.not_draft'));
             }
-            $lines = $run->lines()->with('contact')->get();
+            $lines = $run->lines()->with(['contact', 'parts'])->get();
             if ($lines->isEmpty()) {
                 throw new DomainException(__('payroll.errors.empty_run'));
+            }
+            foreach ($lines as $line) {
+                app(SalarySplit::class)->assertCovered($line);
             }
             $at = CarbonImmutable::parse($run->posting_date)->endOfDay();
 

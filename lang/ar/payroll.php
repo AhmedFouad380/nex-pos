@@ -2,6 +2,7 @@
 
 return [
     'salary_for' => 'راتب شهر :month - :number',
+    'branch_part' => 'نصيب فرع :branch',
     'advance_note' => 'سلفة :number',
     'legacy_profile_note' => 'أُنشئ تلقائيًا من حساب الموظف في النظام القديم.',
     'legacy_advance_note' => 'من النظام القديم: سند الصرف :number.',
@@ -27,6 +28,12 @@ return [
         'advance_exceeds_open' => 'خصم السلفة لـ :name أكبر من المتبقي عليه من سلف (:open).',
         'has_payments' => 'فيه مرتبات اتصرفت من المسير ده. ألغِ سندات الصرف الأول.',
         'nothing_to_pay' => 'مفيش مرتبات لسه متصرفتش.',
+        'split_on_home' => 'توزيع راتب :name فيه فرعه نفسه؛ الباقي بيتحمّل على فرعه لوحده، فشيله من التوزيع.',
+        'split_branch_twice' => 'الفرع :branch متكرر في توزيع راتب :name.',
+        'split_exceeds_net' => 'صافي :name (:net) أقل من المبالغ الموزعة على الفروع التانية (:parts)؛ الخصومات بتتحسب على فرعه، فقلّل التوزيع للشهر ده.',
+        'split_exceeds_salary' => 'المبالغ الموزعة على الفروع (:parts) أكبر من الراتب (:salary).',
+        'box_not_allowed' => 'الخزنة دي مش متاحة ليك.',
+        'box_not_enough' => 'رصيد :box (:balance) ميكفيش المرتبات اللي هتتصرف منها (:needed).',
         'already_voided' => 'المسير ده ملغي.',
         'not_linked' => 'حسابك مش مربوط بموظف. اطلب من المدير يربطه من بيانات المرتب.',
         'request_pending' => 'فيه طلب سلفة لسه مستني الموافقة.',
