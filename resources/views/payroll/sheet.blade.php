@@ -72,7 +72,7 @@
         @foreach ($lines as $i => $line)
             <tr>
                 <td>{{ $i + 1 }}</td>
-                <td>{{ $line->contact->name }}@if ($line->note)<div class="muted">{{ $line->note }}</div>@endif</td>
+                <td>{{ $line->contact->name }}@if ($line->isBranchShare())<div class="muted">{{ __('Share of :branch', ['branch' => $line->location->name]) }}</div>@endif @if ($line->note)<div class="muted">{{ $line->note }}</div>@endif</td>
                 <td>{{ $line->contact->employeeProfile?->job_title }}</td>
                 <td class="num">{{ $fmt($line->base_salary) }}</td>
                 <td class="num">{{ $fmt($line->allowances) }}</td>

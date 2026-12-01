@@ -15,8 +15,9 @@ use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
 
 /**
- * خزنة الفرع: the cash account a branch's drawer posts to (its cash method's account at that branch, else the
- * method's own), which branches use which box, and the book balance of boxes.
+ * درج الفرع: the cash account a branch's drawer (its shifts) posts to (its cash method's account at that branch, else
+ * the method's own), and خزنة الفرع: the box apart from the drawer that the accountant receives the shifts into and
+ * the admin pages pay from. Which branches use which box, and the book balance of boxes.
  */
 final class BranchCash
 {
@@ -36,6 +37,37 @@ final class BranchCash
             ?? $method->account_id;
 
         return $id === null ? null : (int) $id;
+    }
+
+    /** خزنة الفرع: the branch's box apart from its drawer, when one is set and active. */
+    public function safeFor(?int $locationId): ?int
+    {
+        if ($locationId === null) {
+            return null;
+        }
+        $id = Location::query()->whereKey($locationId)->value('safe_account_id');
+
+        return $id && Account::query()->whereKey($id)->where('is_active', true)->exists() ? (int) $id : null;
+    }
+
+    /** @return array<int, list<int>> box account id => the branches it is the خزنة of */
+    public function safesByAccount(): array
+    {
+        $map = [];
+        foreach (Location::query()->whereNotNull('safe_account_id')->orderBy('id')->get(['id', 'safe_account_id']) as $location) {
+            $map[(int) $location->safe_account_id][] = (int) $location->id;
+        }
+
+        return $map;
+    }
+
+    /** Makes $account the خزنة of a branch: never a drawer's box (then the shifts' cash would sit in it). */
+    public function assignSafe(Account $account, int $locationId): void
+    {
+        if (array_key_exists($account->id, $this->branchesByBox()) || array_key_exists($account->id, $this->nextBoxes())) {
+            throw new DomainException(__('cash.errors.safe_is_drawer', ['box' => $account->name]));
+        }
+        Location::query()->whereKey($locationId)->update(['safe_account_id' => $account->id]);
     }
 
     /** @return array<int, list<int>> box account id => the branches whose cash goes to it */
@@ -58,6 +90,9 @@ final class BranchCash
     public function assign(Account $account, int $locationId): bool
     {
         $method = $this->cashMethod() ?? throw new DomainException(__('cash.errors.no_cash_method'));
+        if (array_key_exists($account->id, $this->safesByAccount())) {
+            throw new DomainException(__('cash.errors.drawer_is_safe', ['box' => $account->name]));
+        }
         if ($shift = $this->openShift($locationId)) {
             $shift->cashRegister->update(['next_cash_account_id' => $account->id]);
 

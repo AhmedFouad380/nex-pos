@@ -8,7 +8,6 @@ use App\Domain\Finance\Models\Payment;
 use App\Domain\Finance\Services\Posting;
 use App\Domain\Payroll\Models\EmployeeAdvance;
 use App\Domain\Payroll\Models\PayrollLine;
-use App\Domain\Payroll\Models\PayrollLinePart;
 use App\Domain\Payroll\Services\PayrollTotals;
 use App\Domain\Shared\Services\PaymentStatusRefresher;
 use App\Support\DomainException;
@@ -53,10 +52,6 @@ final class VoidPayment
             foreach (PayrollLine::query()->where('payment_id', $payment->id)->with('run')->get() as $line) {
                 $line->update(['payment_id' => null]);
                 app(PayrollTotals::class)->refresh($line->run);
-            }
-            foreach (PayrollLinePart::query()->where('payment_id', $payment->id)->with('line.run')->get() as $part) { // a branch's part of a salary
-                $part->update(['payment_id' => null]);
-                app(PayrollTotals::class)->refresh($part->line->run);
             }
 
             return $payment;

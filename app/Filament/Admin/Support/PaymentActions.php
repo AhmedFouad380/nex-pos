@@ -98,7 +98,8 @@ final class PaymentActions
         }
         $branch = $location ? $location($get) : null;
 
-        return rescue(fn () => app(RecordPayment::class)->accountFor($method, $branch), null, false);
+        // the branch's خزنة when it has one apart from the drawer, else the drawer's box
+        return rescue(fn () => app(RecordPayment::class)->defaultAccountFor($method, $branch), null, false);
     }
 
     /**

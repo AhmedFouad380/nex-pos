@@ -59,7 +59,7 @@ final class ReopenPayroll
         if ($run->voided_at !== null) {
             throw new DomainException(__('payroll.errors.already_voided'));
         }
-        if ($run->lines()->where(fn ($query) => $query->whereNotNull('payment_id')->orWhereHas('parts', fn ($part) => $part->whereNotNull('payment_id')))->exists()) {
+        if ($run->lines()->whereNotNull('payment_id')->exists()) {
             throw new DomainException(__('payroll.errors.has_payments'));
         }
 

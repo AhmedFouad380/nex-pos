@@ -1062,5 +1062,15 @@
     "not enough": "الرصيد لا يكفي",
     "Own branch": "فرعه",
     "Received on (account)": "مقبوض على (الحساب)",
-    "Money that is not from a customer, supplier or employee: capital or the current account of the owner, an income…": "مبلغ ليس من عميل أو مورد أو موظف: رأس المال أو جاري الشريك، أو إيراد…"
+    "Money that is not from a customer, supplier or employee: capital or the current account of the owner, an income…": "مبلغ ليس من عميل أو مورد أو موظف: رأس المال أو جاري الشريك، أو إيراد…",
+    "Drawer of branch": "درج فرع",
+    "Box of branch": "خزنة فرع",
+    "The shifts of the branch post their cash here. Leave empty for a box of its own.": "تُسجَّل نقدية ورديات الفرع هنا. اتركه فارغًا لخزنة مستقلة.",
+    "Apart from the drawer: the accountant receives the shifts into it, and the admin pages pay from it.": "منفصلة عن الدرج: يستلم فيها المحاسب الورديات، وتُصرف منها السندات والمصروفات والمرتبات.",
+    "Branch drawers only": "أدراج الفروع فقط",
+    "Make it the box of a branch": "تعيينها خزنة لفرع",
+    "Apart from the drawer: the accountant receives the shifts of the branch into it, and the admin pages pay from it and take into it.": "منفصلة عن الدرج: يستلم فيها المحاسب ورديات الفرع، وتُصرف منها وتُقبض فيها السندات والمصروفات والسلف والمرتبات من لوحة التحكم.",
+    ":box is now the box of :branch.": "أصبحت :box خزنة :branch.",
+    "Make it a branch drawer": "تعيينها درجًا لفرع",
+    "Share of :branch": "نصيب فرع :branch"
 }

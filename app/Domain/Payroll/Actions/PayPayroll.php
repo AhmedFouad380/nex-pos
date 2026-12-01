@@ -11,7 +11,6 @@ use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\PaymentMethod;
 use App\Domain\Foundation\Models\Location;
 use App\Domain\Payroll\Models\PayrollLine;
-use App\Domain\Payroll\Models\PayrollLinePart;
 use App\Domain\Payroll\Models\PayrollRun;
 use App\Domain\Payroll\Services\PayrollTotals;
 use App\Support\Decimal;
@@ -21,9 +20,9 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Hands salaries over: a payment voucher per employee for their net — from the chosen cash box / bank, else from
- * the box of their branch. A salary split over branches gets a voucher per part, each from its own branch's box.
- * Every box must hold what is paid from it. Pays every unpaid line, or only the ones picked (the rest later).
+ * Hands salaries over: a payment voucher per line for its net — from the chosen cash box / bank, else from the box
+ * of the line's branch (a branch bearing a part of someone's salary pays that part). Every box must hold what is
+ * paid from it. Pays every unpaid line, or only the ones picked (the rest later).
  */
 final class PayPayroll
 {
@@ -34,7 +33,7 @@ final class PayPayroll
 
     /**
      * @param  ?list<int>  $lineIds  null = every unpaid line
-     * @param  ?int  $accountId  the box the employees' own-branch parts come from (null: each from their branch box)
+     * @param  ?int  $accountId  the box the salaries come from (null: each line from its branch box)
      * @return int number of salaries paid
      */
     public function handle(PayrollRun $run, int $paymentMethodId, ?array $lineIds = null, ?CarbonInterface $paidAt = null,
@@ -48,7 +47,7 @@ final class PayPayroll
             if (! $run->status->isPosted()) {
                 throw new DomainException(__('payroll.errors.not_approved'));
             }
-            $lines = $run->lines()->with(['contact.employeeProfile', 'parts.location', 'run'])
+            $lines = $run->lines()->with(['contact.employeeProfile', 'location'])
                 ->when($lineIds !== null, fn ($query) => $query->whereKey($lineIds))
                 ->get()->reject->isPaid();
             if ($lines->isEmpty()) {
@@ -77,12 +76,12 @@ final class PayPayroll
                     contactId: $item['line']->contact_id,
                     locationId: $item['location_id'],
                     paidAt: $paidAt ?? now(),
-                    accountId: $item['part'] ? null : $accountId,
-                    cashSessionId: $item['part'] ? null : $cashSessionId,
+                    accountId: $accountId,
+                    cashSessionId: $cashSessionId,
                     reference: $run->number,
-                    note: $item['part'] ? $note.' — '.__('payroll.branch_part', ['branch' => $item['part']->location->name]) : $note,
+                    note: $item['line']->isBranchShare() ? $note.' — '.__('payroll.branch_part', ['branch' => $item['line']->location->name]) : $note,
                 ));
-                ($item['part'] ?? $item['line'])->update(['payment_id' => $payment->id]);
+                $item['line']->update(['payment_id' => $payment->id]);
             }
             $this->totals->refresh($run);
 
@@ -91,27 +90,18 @@ final class PayPayroll
     }
 
     /**
-     * What gets paid from where: the employee's own-branch part from the chosen box (or their branch box), each
-     * other branch's part from that branch's box.
+     * What gets paid from where: each line from the chosen box, else from its branch's box.
      *
      * @param  list<PayrollLine>  $lines
-     * @return list<array{line: PayrollLine, part: ?PayrollLinePart, location_id: int, amount: BigDecimal, box: int}>
+     * @return list<array{line: PayrollLine, location_id: ?int, amount: BigDecimal, box: int}>
      */
     private function plan(array $lines, PaymentMethod $method, ?int $accountId, ?int $fallbackLocation): array
     {
         $plan = [];
         foreach ($lines as $line) {
-            if (! $line->homePaid()) {
-                $location = $line->homeLocationId() ?? $fallbackLocation;
-                $plan[] = ['line' => $line, 'part' => null, 'location_id' => $location, 'amount' => $line->homeAmount(),
-                    'box' => $accountId ?? $this->payments->accountFor($method, $location)];
-            }
-            foreach ($line->parts as $part) {
-                if ($part->payment_id === null && Decimal::of($part->amount)->isPositive()) {
-                    $plan[] = ['line' => $line, 'part' => $part, 'location_id' => $part->location_id, 'amount' => Decimal::of($part->amount),
-                        'box' => $this->payments->accountFor($method, $part->location_id)];
-                }
-            }
+            $location = $line->location_id ?? $line->contact->employeeProfile?->location_id ?? $fallbackLocation;
+            $plan[] = ['line' => $line, 'location_id' => $location, 'amount' => Decimal::of($line->net),
+                'box' => $accountId ?? $this->payments->defaultAccountFor($method, $location)];
         }
 
         return $plan;
@@ -129,7 +119,7 @@ final class PayPayroll
         if ($method === null) {
             return [];
         }
-        $lines = $run->lines()->with(['contact.employeeProfile', 'parts.location', 'run'])
+        $lines = $run->lines()->with(['contact.employeeProfile', 'location'])
             ->when($lineIds !== null, fn ($query) => $query->whereKey($lineIds))->get()->reject->isPaid();
 
         return rescue(fn () => $this->boxes($this->plan($lines->all(), $method, $accountId,

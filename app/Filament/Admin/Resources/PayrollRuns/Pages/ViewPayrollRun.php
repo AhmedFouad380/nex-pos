@@ -55,7 +55,7 @@ class ViewPayrollRun extends ViewRecord
         if ($method === null || blank($locationId)) {
             return null;
         }
-        $box = rescue(fn () => app(RecordPayment::class)->accountFor($method, (int) $locationId), null, false);
+        $box = rescue(fn () => app(RecordPayment::class)->defaultAccountFor($method, (int) $locationId), null, false);
 
         return $box && Account::query()->whereKey($box)->usableBy(auth()->user())->exists() ? $box : null;
     }
@@ -97,10 +97,10 @@ class ViewPayrollRun extends ViewRecord
                 })
                 ->schema(fn (PayrollRun $record) => [
                     CheckboxList::make('line_ids')->label(__('Employees'))->required()->bulkToggleable()->columns(2)->live()
-                        ->options(fn () => $record->lines()->with(['contact', 'parts'])->get()->reject->isPaid()->sortBy('contact.name')
+                        ->options(fn () => $record->lines()->with(['contact.employeeProfile', 'location'])->get()->reject->isPaid()->sortBy('contact.name')
                             ->mapWithKeys(fn (PayrollLine $l) => [$l->id => $l->contact->name.' — '.number_format((float) $l->net, 2)
-                                .($l->parts->isNotEmpty() ? ' ('.__('Split over :count branches', ['count' => $l->parts->count() + 1]).')' : '')]))
-                        ->default(fn () => $record->lines()->with('parts')->get()->reject->isPaid()->pluck('id')->all()),
+                                .($l->isBranchShare() ? ' ('.__('Share of :branch', ['branch' => $l->location->name]).')' : '')]))
+                        ->default(fn () => $record->lines->reject->isPaid()->pluck('id')->all()),
                     Select::make('payment_method_id')->label(__('Payment method'))->required()->live()
                         ->options(fn () => PaymentMethod::query()->where('is_active', true)->where('type', '!=', PaymentMethodType::Advance)->orderBy('sort')->pluck('name', 'id'))
                         ->default(fn () => PaymentMethod::query()->where('type', PaymentMethodType::Cash)->value('id'))
@@ -115,7 +115,7 @@ class ViewPayrollRun extends ViewRecord
                         ->helperText(fn (Get $get) => self::boxesNote($record, $get)),
                     DateTimePicker::make('paid_at')->label(__('Date'))->default(now())->required(),
                 ])
-                ->modalDescription(__('One payment voucher per employee, for their net salary; a salary split over branches gets one per branch, from the box of that branch.'))
+                ->modalDescription(__('One payment voucher per employee, for their net salary.'))
                 ->action(function (PayrollRun $record, array $data) {
                     $count = DomainGuard::run(fn () => app(PayPayroll::class)->handle($record, (int) $data['payment_method_id'],
                         array_map('intval', $data['line_ids']), Carbon::parse($data['paid_at']),

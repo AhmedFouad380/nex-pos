@@ -4,7 +4,6 @@ namespace App\Filament\Admin\Resources\PayrollRuns\Pages;
 
 use App\Domain\Payroll\Actions\GeneratePayroll;
 use App\Domain\Payroll\Services\AdvanceBalances;
-use App\Domain\Payroll\Services\SalarySplit;
 use App\Filament\Admin\Resources\PayrollRuns\PayrollLinesRepeater;
 use App\Filament\Admin\Resources\PayrollRuns\PayrollRunResource;
 use App\Filament\Concerns\HandlesDomainExceptions;
@@ -75,17 +74,11 @@ class CreatePayrollRun extends CreateRecord
         $generator = app(GeneratePayroll::class);
         $advances = app(AdvanceBalances::class);
 
-        $splits = app(SalarySplit::class);
-
         return $generator->eligible($month, filled($locationId) ? (int) $locationId : null)
-            ->mapWithKeys(function ($employee) use ($generator, $month, $advances, $splits, $locationId) {
-                $home = filled($locationId) ? (int) $locationId : $employee->employeeProfile?->location_id;
-
-                return ['employee-'.$employee->id => PayrollLinesRepeater::row(
-                    [...$generator->lineFor($employee, $month), 'parts' => $splits->partsFor($employee, $home)], $employee->name,
-                    (string) $advances->openTotal($employee, $month->endOfMonth()), $home,
-                )];
-            })->all();
+            ->mapWithKeys(fn (array $slot) => ['employee-'.$slot['key'] => PayrollLinesRepeater::row(
+                $generator->lineFor($slot['employee'], $month, $slot['location_id']), $slot['employee'],
+                (string) $advances->openTotal($slot['employee'], $month->endOfMonth()),
+            )])->all();
     }
 
     protected function handleRecordCreation(array $data): Model
@@ -94,7 +87,8 @@ class CreatePayrollRun extends CreateRecord
         abort_unless($locationId === null ? PayrollRunResource::canUseAllLocations()
             : array_key_exists($locationId, PayrollRunResource::userLocationOptions()), 403);
 
-        $lines = collect($data['lines'] ?? [])->mapWithKeys(fn (array $line) => [(int) $line['contact_id'] => $line])->all();
+        $lines = collect($data['lines'] ?? [])->mapWithKeys(fn (array $line) => [GeneratePayroll::slotKey((int) $line['contact_id'],
+            filled($line['location_id'] ?? null) ? (int) $line['location_id'] : null) => $line])->all();
         if ($lines === []) {
             Notification::make()->danger()->title(__('payroll.errors.no_employees'))->send();
 

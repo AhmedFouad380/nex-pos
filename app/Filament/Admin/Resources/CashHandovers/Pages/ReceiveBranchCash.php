@@ -91,7 +91,9 @@ class ReceiveBranchCash extends Page
                     ? __('A shift is open: the amount comes out of its drawer and the shift goes on with the rest.')
                     : __('The amount moves from the branch box to the box you choose; the float stays in the drawer for the next shift.'))
                 ->fillForm(fn () => ['amount' => $this->overview()['drawer'], 'kept_float' => 0,
-                    'to_account_id' => CashHandover::query()->where('received_by', auth()->id())->whereNotNull('to_account_id')->latest('id')->value('to_account_id')])
+                    // into the branch's خزنة when it has one, else where this user received last time
+                    'to_account_id' => app(BranchCash::class)->safeFor($this->location)
+                        ?? CashHandover::query()->where('received_by', auth()->id())->whereNotNull('to_account_id')->latest('id')->value('to_account_id')])
                 ->schema([
                     TextInput::make('amount')->label(__('Amount received'))->numeric()->minValue(0)->required()
                         ->helperText(fn () => __('In the drawer now').': '.number_format($this->overview()['drawer'], 2)),

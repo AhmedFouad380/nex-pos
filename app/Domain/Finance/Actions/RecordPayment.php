@@ -4,6 +4,7 @@ namespace App\Domain\Finance\Actions;
 
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\CashManagement\Services\ShiftLink;
 use App\Domain\Finance\Data\PaymentData;
@@ -40,7 +41,7 @@ final class RecordPayment
         return DB::transaction(function () use ($data, $amount) {
             $method = PaymentMethod::query()->findOrFail($data->paymentMethodId);
             $branchAccountId = $data->accountId === null ? $this->accountFor($method, $data->locationId) : $this->branchAccount($method, $data->locationId);
-            $accountId = $data->accountId ?? $branchAccountId;
+            $accountId = $data->accountId ?? $this->defaultAccountFor($method, $data->locationId, $data->cashSessionId);
             $cashSessionId = $data->cashSessionId
                 ?? app(ShiftLink::class)->resolve($data->locationId, $method, $accountId, $branchAccountId, $data->paidAt);
             if ($cashSessionId !== null && $data->direction === PaymentDirection::Out && $method->type === PaymentMethodType::Cash && ! ShiftLink::suspended()) {
@@ -96,6 +97,20 @@ final class RecordPayment
     }
 
     /** The money account a method uses at a location (its branch account, else its own). */
+    /**
+     * Where money goes when no box is named: cash on a shift (the till, a shift operation) in the branch's drawer;
+     * cash from the admin pages in the branch's خزنة when it has one apart from the drawer; anything else as accountFor.
+     */
+    public function defaultAccountFor(PaymentMethod $method, ?int $locationId, ?int $cashSessionId = null): int
+    {
+        if ($method->type === PaymentMethodType::Cash && $cashSessionId === null && ! ShiftLink::suspended()
+            && $safe = app(BranchCash::class)->safeFor($locationId)) {
+            return $safe;
+        }
+
+        return $this->accountFor($method, $locationId);
+    }
+
     public function accountFor(PaymentMethod $method, ?int $locationId): int
     {
         return $this->branchAccount($method, $locationId) ?? throw new DomainException(__('finance.errors.method_without_account', ['method' => $method->name]));

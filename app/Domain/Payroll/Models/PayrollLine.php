@@ -4,9 +4,9 @@ namespace App\Domain\Payroll\Models;
 
 use App\Domain\CRM\Models\Contact;
 use App\Domain\Finance\Models\Payment;
+use App\Domain\Foundation\Models\Location;
 use App\Support\Audit\Audited;
 use App\Support\Decimal;
-use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -37,6 +37,7 @@ class PayrollLine extends Model
     protected $fillable = [
         'payroll_run_id',
         'contact_id',
+        'location_id',
         'base_salary',
         'allowances',
         'overtime',
@@ -69,51 +70,30 @@ class PayrollLine extends Model
         ];
     }
 
-    /**
-     * Handed over: the employee's own branch part has a live voucher (or nothing to hand over) and so has every
-     * part another branch bears.
-     */
+    /** Handed over: has a live payout voucher, or there was nothing to hand over. */
     public function isPaid(): bool
     {
-        return $this->homePaid() && $this->parts->every(fn (PayrollLinePart $part) => $part->payment_id !== null || ! Decimal::of($part->amount)->isPositive());
-    }
-
-    /** The net left on the employee's own branch once the other branches' parts are taken out. */
-    public function homeAmount(): BigDecimal
-    {
-        return $this->parts->reduce(fn (BigDecimal $left, PayrollLinePart $part) => $left->minus(Decimal::of($part->amount)), Decimal::of($this->net));
-    }
-
-    public function homePaid(): bool
-    {
-        return $this->payment_id !== null || ! $this->homeAmount()->isPositive();
-    }
-
-    /** What has been handed over so far: the own branch part once paid, plus each paid part. */
-    public function paidAmount(): BigDecimal
-    {
-        $paid = $this->payment_id !== null ? BigDecimal::max($this->homeAmount(), Decimal::of(0)) : Decimal::of(0);
-
-        return $this->parts->filter(fn (PayrollLinePart $part) => $part->payment_id !== null)
-            ->reduce(fn (BigDecimal $sum, PayrollLinePart $part) => $sum->plus(Decimal::of($part->amount)), $paid);
-    }
-
-    /** The branch the rest of the salary sits on: the payroll's branch, else the employee's. */
-    public function homeLocationId(): ?int
-    {
-        return $this->run->location_id ?? $this->contact->employeeProfile?->location_id;
-    }
-
-    /** @return HasMany<PayrollLinePart, $this> */
-    public function parts(): HasMany
-    {
-        return $this->hasMany(PayrollLinePart::class);
+        return $this->payment_id !== null || ! Decimal::of($this->net)->isPositive();
     }
 
     /** @return BelongsTo<PayrollRun, $this> */
     public function run(): BelongsTo
     {
         return $this->belongsTo(PayrollRun::class, 'payroll_run_id');
+    }
+
+    /** The branch bearing this line: the employee's own, or another that bears a part of their salary. @return BelongsTo<Location, $this> */
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(Location::class, 'location_id');
+    }
+
+    /** A part of the salary another branch bears (not the employee's own branch). */
+    public function isBranchShare(): bool
+    {
+        $home = $this->contact->employeeProfile?->location_id;
+
+        return $this->location_id !== null && $home !== null && $this->location_id !== $home;
     }
 
     /** @return BelongsTo<Contact, $this> */

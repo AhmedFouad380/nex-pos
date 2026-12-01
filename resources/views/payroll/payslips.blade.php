@@ -51,13 +51,10 @@
             <div style="text-align: end" class="muted">
                 <div>{{ $run->number }}</div>
                 @if ($line->payment)<div>{{ __('Payment voucher') }}: {{ $line->payment->number }}</div>@endif
-                @foreach ($line->parts as $part){{-- a salary split over branches: each branch's share and its voucher --}}
-                    <div>{{ $part->location->name }}: {{ number_format((float) $part->amount, 2) }}@if ($part->payment) — {{ $part->payment->number }}@endif</div>
-                @endforeach
             </div>
         </div>
         <div class="who">
-            <div><strong>{{ __('Employee') }}:</strong> {{ $line->contact->name }}</div>
+            <div><strong>{{ __('Employee') }}:</strong> {{ $line->contact->name }}@if ($line->isBranchShare()) — {{ __('Share of :branch', ['branch' => $line->location->name]) }}@endif</div>
             <div><strong>{{ __('Code') }}:</strong> {{ $line->contact->code }}</div>
             @if ($line->contact->employeeProfile?->job_title)<div><strong>{{ __('Job title') }}:</strong> {{ $line->contact->employeeProfile->job_title }}</div>@endif
         </div>

@@ -1,19 +1,16 @@
 <?php
 
 use App\Domain\Finance\Actions\RecordJournalEntry;
-use App\Domain\Finance\Actions\VoidPayment;
 use App\Domain\Finance\Models\Payment;
 use App\Domain\Foundation\Models\Location;
 use App\Domain\Payroll\Actions\ApprovePayroll;
 use App\Domain\Payroll\Actions\GeneratePayroll;
 use App\Domain\Payroll\Actions\PayPayroll;
-use App\Domain\Payroll\Actions\UpdatePayrollLines;
 use App\Domain\Payroll\Enums\PayrollStatus;
 use App\Domain\Payroll\Models\PayrollLine;
 use App\Filament\Admin\Resources\Employees\Pages\EditEmployee;
 use App\Filament\Admin\Resources\Employees\Pages\ViewEmployee;
 use App\Filament\Admin\Resources\PayrollRuns\Pages\CreatePayrollRun;
-use App\Filament\Admin\Resources\PayrollRuns\Pages\EditPayrollRun;
 use App\Filament\Admin\Resources\PayrollRuns\Pages\ViewPayrollRun;
 use App\Filament\Admin\Resources\Treasuries\TreasuryResource;
 use App\Models\User;
@@ -23,6 +20,7 @@ use Illuminate\Support\Carbon;
 
 use function Pest\Livewire\livewire;
 
+/** A salary split over branches: the employee shows in each branch's payroll with that branch's amount. */
 beforeEach(function () {
     seedBaseData();
     $this->actingAs(User::query()->firstOrFail());
@@ -37,62 +35,64 @@ beforeEach(function () {
     fundBox(10000, $this->b->id);
     fundBox(10000, $this->c->id);
 
-    // the accountant: 8000, of which the Zalzal branch bears 3000 and Yasmin 1500
-    $this->accountant = makeEmployee('8000');
+    // the accountant: 8000 + 400 allowances, of which the Zalzal branch bears 3000 and Yasmin 1500
+    $this->accountant = makeEmployee('8000', ['fixed_allowances' => 400]);
     $this->accountant->employeeProfile->salarySplits()->createMany([
         ['location_id' => $this->b->id, 'amount' => 3000], ['location_id' => $this->c->id, 'amount' => 1500],
     ]);
     $this->paidFrom = fn (int $box) => (float) Payment::query()->where('account_id', $box)->whereNull('voided_at')->sum('amount');
+    $this->lineIn = fn ($run) => $run->lines()->where('contact_id', $this->accountant->id)->sole();
 });
 
-it('pays a salary split over branches by a voucher per branch, each from its own box', function () {
-    $run = app(GeneratePayroll::class)->handle($this->month, $this->home->id);
-    $line = $run->lines()->with('parts')->sole();
-    expect($line->parts->pluck('amount', 'location_id')->map(fn ($a) => (float) $a)->all())->toBe([$this->b->id => 3000.0, $this->c->id => 1500.0])
-        ->and((string) $line->homeAmount())->toBe('3500.0000');
+it('puts the employee on each branch payroll with its amount, the rest and the allowances on the own branch', function () {
+    $zalzal = app(GeneratePayroll::class)->handle($this->month, $this->b->id);
+    $own = app(GeneratePayroll::class)->handle($this->month, $this->home->id);
 
-    app(ApprovePayroll::class)->handle($run);
-    expect(app(PayPayroll::class)->handle($run, cashMethodId()))->toBe(1);
+    expect(($this->lineIn)($zalzal))->location_id->toBe($this->b->id)->base_salary->toBe('3000.0000')->allowances->toBe('0.0000')->net->toBe('3000.0000')
+        ->and(($this->lineIn)($own))->location_id->toBe($this->home->id)->base_salary->toBe('3500.0000')->allowances->toBe('400.0000')->net->toBe('3900.0000');
 
-    $vouchers = Payment::query()->where('contact_id', $this->accountant->id)->get();
-    expect($vouchers)->toHaveCount(3)
-        ->and($vouchers->pluck('location_id')->sort()->values()->all())->toBe(collect([$this->home->id, $this->b->id, $this->c->id])->sort()->values()->all())
-        ->and(($this->paidFrom)($this->homeBox))->toEqual(3500.0)
-        ->and(($this->paidFrom)($this->bBox))->toEqual(3000.0)
-        ->and(($this->paidFrom)($this->cBox))->toEqual(1500.0)
-        ->and($run->refresh()->status)->toBe(PayrollStatus::Paid)
-        ->and((float) $run->total_paid)->toEqual(8000.0)
-        ->and((float) $this->accountant->refresh()->balance)->toEqual(0.0);
+    // each branch pays its line from its own box
+    foreach ([$zalzal, $own] as $run) {
+        app(ApprovePayroll::class)->handle($run);
+        app(PayPayroll::class)->handle($run, cashMethodId());
+        expect($run->refresh()->status)->toBe(PayrollStatus::Paid);
+    }
+    expect(($this->paidFrom)($this->bBox))->toEqual(3000.0)
+        ->and(($this->paidFrom)($this->homeBox))->toEqual(3900.0)
+        ->and(Payment::query()->where('account_id', $this->bBox)->sole()->location_id)->toBe($this->b->id);
 
-    // voiding one branch's voucher leaves only that part to pay again
-    $zalzal = Payment::query()->where('account_id', $this->bBox)->sole();
-    app(VoidPayment::class)->handle($zalzal, 'غلط');
-    expect($run->refresh()->status)->toBe(PayrollStatus::PartiallyPaid)->and((float) $run->total_paid)->toEqual(5000.0);
-    app(PayPayroll::class)->handle($run, cashMethodId());
-    expect(Payment::query()->where('contact_id', $this->accountant->id)->whereNull('voided_at')->count())->toBe(3)
-        ->and($run->refresh()->status)->toBe(PayrollStatus::Paid);
+    // Yasmin's share is still to come, once
+    $yasmin = app(GeneratePayroll::class)->handle($this->month, $this->c->id);
+    expect(($this->lineIn)($yasmin)->net)->toBe('1500.0000')
+        ->and(fn () => app(GeneratePayroll::class)->handle($this->month, $this->c->id))->toThrow(DomainException::class);
     assertLedgerConsistent();
 });
 
-it('takes additions and deductions on the own branch, and refuses a month whose net is below the other branches\' parts', function () {
-    $run = app(GeneratePayroll::class)->handle($this->month, $this->home->id);
-    $line = $run->lines()->sole();
-    $values = fn (array $over) => [$line->id => [...$line->only(PayrollLine::EDITABLE), ...$over]];
+it('lists every share once on an all-branches payroll', function () {
+    $run = app(GeneratePayroll::class)->handle($this->month, null);
+    expect($run->lines()->where('contact_id', $this->accountant->id)->orderBy('location_id')->pluck('net', 'location_id')->all())
+        ->toBe([$this->home->id => '3900.0000', $this->b->id => '3000.0000', $this->c->id => '1500.0000']);
 
-    app(UpdatePayrollLines::class)->handle($run, $values(['bonus' => 500, 'penalties' => 200]));
-    expect((string) $line->refresh()->load('parts')->homeAmount())->toBe('3800.0000'); // 8000 + 500 − 200 − 4500
+    app(ApprovePayroll::class)->handle($run);
+    app(PayPayroll::class)->handle($run, cashMethodId());
+    expect(($this->paidFrom)($this->homeBox))->toEqual(3900.0)
+        ->and(($this->paidFrom)($this->bBox))->toEqual(3000.0)
+        ->and(($this->paidFrom)($this->cBox))->toEqual(1500.0)
+        ->and((float) $this->accountant->refresh()->balance)->toEqual(0.0);
+});
 
-    expect(fn () => app(UpdatePayrollLines::class)->handle($run, $values(['penalties' => 4600])))
-        ->toThrow(DomainException::class, 'أقل من المبالغ الموزعة');
+it('shows the share on the branch payroll page, and edits it there for the month', function () {
+    $create = livewire(CreatePayrollRun::class)->fillForm(['period' => $this->month->toDateString(), 'location_id' => $this->b->id]);
+    $key = collect($create->get('data.lines'))->search(fn ($row) => $row['contact_id'] === $this->accountant->id);
+    expect($create->get("data.lines.{$key}.employee"))->toContain('نصيب فرع فرع الزلزال')
+        ->and((float) $create->get("data.lines.{$key}.base_salary"))->toBe(3000.0);
 
-    // this month only: Yasmin bears nothing, Zalzal 2000
-    app(UpdatePayrollLines::class)->handle($run, [$line->id => [...$line->only(PayrollLine::EDITABLE),
-        'parts' => [['location_id' => $this->b->id, 'amount' => 2000], ['location_id' => $this->c->id, 'amount' => 0]]]]);
-    expect($line->refresh()->parts()->pluck('amount', 'location_id')->map(fn ($a) => (float) $a)->all())->toBe([$this->b->id => 2000.0])
-        ->and($this->accountant->employeeProfile->salarySplits()->count())->toBe(2); // the standing split is untouched
+    $create->set("data.lines.{$key}.base_salary", 2000)->call('create')->assertHasNoFormErrors();
+    $line = PayrollLine::query()->where('contact_id', $this->accountant->id)->sole();
+    expect($line->location_id)->toBe($this->b->id)->and($line->net)->toBe('2000.0000')
+        ->and($this->accountant->employeeProfile->salarySplits()->where('location_id', $this->b->id)->value('amount'))->toBe('3000.0000');
 
-    expect(fn () => app(UpdatePayrollLines::class)->handle($run, [$line->id => [...$line->only(PayrollLine::EDITABLE),
-        'parts' => [['location_id' => $this->home->id, 'amount' => 100]]]]))->toThrow(DomainException::class);
+    livewire(ViewPayrollRun::class, ['record' => $line->payroll_run_id])->assertOk()->assertSee('نصيب فرع فرع الزلزال');
 });
 
 it('pays from a chosen box, and stops when a box does not hold the salaries', function () {
@@ -100,20 +100,16 @@ it('pays from a chosen box, and stops when a box does not hold the salaries', fu
     $run = app(GeneratePayroll::class)->handle($this->month, $this->home->id);
     app(ApprovePayroll::class)->handle($run);
 
-    // the safe is empty: nothing is paid, and the form says which box falls short
     $preview = app(PayPayroll::class)->preview($run, cashMethodId(), null, $safe->id);
-    expect(collect($preview)->firstWhere('box.id', $safe->id)['needed'])->toEqual('3500')
+    expect((string) collect($preview)->firstWhere('box.id', $safe->id)['needed'])->toBe('3900.0000')
         ->and(fn () => app(PayPayroll::class)->handle($run, cashMethodId(), accountId: $safe->id))->toThrow(DomainException::class, 'الخزينة الرئيسية')
         ->and(Payment::query()->count())->toBe(0);
 
-    fundBox(5000); // into the home branch box
     app(RecordJournalEntry::class)->handle(now()->subMonth(), 'تمويل', [
         ['account_id' => $safe->id, 'debit' => 4000], ['account_id' => $this->homeBox, 'credit' => 4000],
     ]);
     app(PayPayroll::class)->handle($run, cashMethodId(), accountId: $safe->id);
-    expect(($this->paidFrom)($safe->id))->toEqual(3500.0) // the own-branch part from the chosen box
-        ->and(($this->paidFrom)($this->bBox))->toEqual(3000.0) // the other branches' parts from their own boxes
-        ->and(($this->paidFrom)($this->cBox))->toEqual(1500.0);
+    expect(($this->paidFrom)($safe->id))->toEqual(3900.0);
 });
 
 it('pays from the screen: the branch box comes up by itself and can be changed', function () {
@@ -126,10 +122,10 @@ it('pays from the screen: the branch box comes up by itself and can be changed',
     // another box that can't cover the salaries: the payout stops with the reason, nothing is paid
     $page->fillForm(['account_id' => $safe->id], 'mountedActionSchema0')->callMountedAction();
     expect(Payment::query()->count())->toBe(0);
-    $page = livewire(ViewPayrollRun::class, ['record' => $run->id])->mountAction('pay');
 
-    $page->fillForm(['account_id' => $this->homeBox], 'mountedActionSchema0')->callMountedAction()->assertHasNoActionErrors();
-    expect(($this->paidFrom)($this->homeBox))->toEqual(3500.0)->and($run->refresh()->status)->toBe(PayrollStatus::Paid);
+    livewire(ViewPayrollRun::class, ['record' => $run->id])->mountAction('pay')
+        ->fillForm(['account_id' => $this->homeBox], 'mountedActionSchema0')->callMountedAction()->assertHasNoActionErrors();
+    expect(($this->paidFrom)($this->homeBox))->toEqual(3900.0)->and($run->refresh()->status)->toBe(PayrollStatus::Paid);
 });
 
 it('sets the split on the employee: other branches only, never more than the salary', function () {
@@ -145,21 +141,4 @@ it('sets the split on the employee: other branches only, never more than the sal
         ->toBe([$this->b->id => 2500.0]);
 
     livewire(ViewEmployee::class, ['record' => $this->accountant->id])->assertOk()->assertSee('فرع الزلزال: 2,500.00');
-});
-
-it('carries the split onto the payroll made from the screen, editable for the month', function () {
-    $create = livewire(CreatePayrollRun::class)
-        ->fillForm(['period' => $this->month->toDateString(), 'location_id' => $this->home->id]);
-    $key = array_key_first($create->get('data.lines'));
-    expect($create->get("data.lines.{$key}.parts"))->toEqual([
-        ['location_id' => $this->b->id, 'amount' => 3000.0], ['location_id' => $this->c->id, 'amount' => 1500.0],
-    ]);
-
-    $create->set("data.lines.{$key}.parts", [['location_id' => $this->b->id, 'amount' => 1000]])->call('create')->assertHasNoFormErrors();
-    $line = PayrollLine::query()->sole();
-    expect($line->parts()->pluck('amount', 'location_id')->map(fn ($a) => (float) $a)->all())->toBe([$this->b->id => 1000.0]);
-
-    $edit = livewire(EditPayrollRun::class, ['record' => $line->payroll_run_id])->assertOk();
-    expect(collect($edit->get('data.lines'))->first()['parts'])->toEqual([['location_id' => $this->b->id, 'amount' => 1000]]);
-    livewire(ViewPayrollRun::class, ['record' => $line->payroll_run_id])->assertOk()->assertSee('فرع الزلزال: 1,000.00');
 });

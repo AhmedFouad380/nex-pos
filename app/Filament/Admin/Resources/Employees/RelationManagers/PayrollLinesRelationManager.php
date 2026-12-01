@@ -39,12 +39,13 @@ class PayrollLinesRelationManager extends RelationManager
         [$from, $to] = FiscalYear::range();
 
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['run', 'parts'])
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['run', 'location'])
                 ->whereHas('run', fn (Builder $run) => $run->whereBetween('period', [$from->toDateString(), $to->toDateString()])))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('run.period')->label(__('Month'))->formatStateUsing(fn (PayrollLine $record) => $record->run->periodLabel()),
                 TextColumn::make('run.status')->label(__('Status'))->badge(),
+                TextColumn::make('location.name')->label(__('Location'))->placeholder('—'),
                 TextColumn::make('earned')->label(__('Earned'))->numeric(2)->summarize(Sum::make()->label(__('Total'))->numeric(2)),
                 TextColumn::make('advance_deduction')->label(__('Advance deduction'))->numeric(2)->summarize(Sum::make()->label(__('Total'))->numeric(2)),
                 TextColumn::make('net')->label(__('Net'))->numeric(2)->weight('bold')->summarize(Sum::make()->label(__('Total'))->numeric(2)),

@@ -39,19 +39,19 @@ final class GeneratePayroll
 
     /**
      * @param  ?list<int>  $contactIds  only these employees (default: everyone eligible)
-     * @param  ?array<int, array<string, mixed>>  $lines  contact id => amounts as edited before saving; only these employees
+     * @param  ?array<string, array<string, mixed>>  $lines  slot key ("contact-branch") => amounts as edited before saving; only these
      */
     public function handle(CarbonInterface $month, ?int $locationId = null, ?CarbonInterface $postingDate = null, ?string $note = null,
         ?array $contactIds = null, ?array $lines = null): PayrollRun
     {
         $period = CarbonImmutable::parse($month)->startOfMonth();
-        if ($lines !== null) {
-            $contactIds = array_map('intval', array_keys($lines));
-        }
 
         return DB::transaction(function () use ($period, $locationId, $postingDate, $note, $contactIds, $lines) {
-            $employees = $this->eligible($period, $locationId, $contactIds);
-            if ($employees->isEmpty()) {
+            $slots = $this->eligible($period, $locationId, $contactIds);
+            if ($lines !== null) {
+                $slots = $slots->filter(fn (array $slot) => array_key_exists($slot['key'], $lines))->values();
+            }
+            if ($slots->isEmpty()) {
                 throw new DomainException(__('payroll.errors.no_employees'));
             }
 
@@ -66,12 +66,14 @@ final class GeneratePayroll
                 'created_by' => auth()->id(),
             ]);
 
-            foreach ($employees as $employee) {
-                $this->addLine($run, $employee, $period);
+            $edited = [];
+            foreach ($slots as $slot) {
+                $line = $run->lines()->create($this->lineFor($slot['employee'], $period, $slot['location_id']));
+                if ($lines !== null) {
+                    $edited[$line->id] = $lines[$slot['key']];
+                }
             }
             if ($lines !== null) { // same checks as editing a draft
-                $edited = $run->lines()->get()->mapWithKeys(fn (PayrollLine $line) => [$line->id => $lines[$line->contact_id]])->all();
-
                 return app(UpdatePayrollLines::class)->handle($run, $edited);
             }
 
@@ -79,26 +81,23 @@ final class GeneratePayroll
         });
     }
 
-    /** A line for the employee, with the parts other branches bear of their salary. */
-    public function addLine(PayrollRun $run, Contact $employee, CarbonImmutable $period): PayrollLine
-    {
-        $line = $run->lines()->create($this->lineFor($employee, $period));
-        $this->splits->sync($line, $this->splits->partsFor($employee, $run->location_id ?? $employee->employeeProfile?->location_id));
-
-        return $line;
-    }
-
-    /** @return array<string, mixed> */
-    public function lineFor(Contact $employee, CarbonImmutable $period): array
+    /**
+     * The employee's line in a branch's payroll: on their own branch the salary less what other branches bear, with
+     * the allowances and this month's advance installment; on a branch bearing a part of it, that part alone.
+     *
+     * @return array<string, mixed>
+     */
+    public function lineFor(Contact $employee, CarbonImmutable $period, ?int $locationId = null): array
     {
         $profile = $employee->employeeProfile;
-        $line = [
-            'contact_id' => $employee->id,
-            'base_salary' => Decimal::toDb($profile->base_salary ?? 0),
-            'allowances' => Decimal::toDb($profile->fixed_allowances ?? 0),
-        ];
+        $locationId ??= $profile->location_id;
+        $share = $this->splits->shareFor($employee, $locationId);
+        $line = $share !== null
+            ? ['contact_id' => $employee->id, 'location_id' => $locationId, 'base_salary' => Decimal::toDb($share), 'allowances' => Decimal::toDb(0)]
+            : ['contact_id' => $employee->id, 'location_id' => $locationId,
+                'base_salary' => Decimal::toDb($this->splits->homeSalary($employee)), 'allowances' => Decimal::toDb($profile->fixed_allowances ?? 0)];
         $earned = PayrollCalculator::earned($line);
-        $line['advance_deduction'] = Decimal::toDb(BigDecimal::max(Decimal::of(0),
+        $line['advance_deduction'] = $share !== null ? Decimal::toDb(0) : Decimal::toDb(BigDecimal::max(Decimal::of(0),
             BigDecimal::min($earned, $this->advances->suggestedDeduction($employee, $period->endOfMonth()))));
         $line['earned'] = Decimal::toDb($earned);
         $line['net'] = Decimal::toDb(PayrollCalculator::net($line));
@@ -107,26 +106,50 @@ final class GeneratePayroll
     }
 
     /**
-     * Active employees on the payroll that month without a (live) payroll for it yet.
+     * Who goes on a payroll that month and on which branch: each active employee on their own branch, and on every
+     * branch bearing a part of their salary — leaving out any already on a (live) payroll of that month there.
      *
      * @param  ?list<int>  $contactIds
-     * @return Collection<int, Contact>
+     * @return Collection<int, array{employee: Contact, location_id: ?int, key: string}>
      */
     public function eligible(CarbonImmutable $period, ?int $locationId, ?array $contactIds = null): Collection
     {
         $taken = PayrollLine::query()->whereHas('run', fn (Builder $query) => $query->whereNull('voided_at')->whereDate('period', $period->toDateString()))
-            ->pluck('contact_id');
+            ->get(['contact_id', 'location_id'])->mapWithKeys(fn (PayrollLine $line) => [self::slotKey($line->contact_id, $line->location_id) => true]);
 
-        return Contact::query()
+        $employees = Contact::query()
             ->where('type', ContactType::Employee)->where('is_active', true)
-            ->whereNotIn('id', $taken)
             ->when($contactIds !== null, fn (Builder $query) => $query->whereIn('id', $contactIds))
             ->whereHas('employeeProfile', fn (Builder $query) => $query
                 ->where('status', EmployeeStatus::Active)
                 ->where(fn (Builder $q) => $q->whereNull('hire_date')->orWhereDate('hire_date', '<=', $period->endOfMonth()->toDateString()))
-                ->where(fn (Builder $q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $period->toDateString()))
-                ->when($locationId, fn (Builder $q, int $id) => $q->where('location_id', $id)))
-            ->with('employeeProfile')->orderBy('name')
+                ->where(fn (Builder $q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $period->toDateString())))
+            ->with('employeeProfile.salarySplits')->orderBy('name')
             ->get();
+
+        $slots = collect();
+        foreach ($employees as $employee) {
+            $home = $employee->employeeProfile->location_id;
+            $branches = $locationId === null || $home === $locationId ? [$home] : [];
+            foreach ($employee->employeeProfile->salarySplits as $split) {
+                if ($split->location_id !== $home && ($locationId === null || $split->location_id === $locationId)
+                    && Decimal::of($split->amount)->isPositive()) {
+                    $branches[] = $split->location_id;
+                }
+            }
+            foreach ($branches as $branch) {
+                $key = self::slotKey($employee->id, $branch);
+                if (! $taken->has($key)) {
+                    $slots->push(['employee' => $employee, 'location_id' => $branch, 'key' => $key]);
+                }
+            }
+        }
+
+        return $slots;
+    }
+
+    public static function slotKey(int $contactId, ?int $locationId): string
+    {
+        return $contactId.'-'.($locationId ?? 0);
     }
 }

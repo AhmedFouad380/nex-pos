@@ -52,9 +52,9 @@ class EditPayrollRun extends EditRecord
         assert($record instanceof PayrollRun);
         $advances = app(AdvanceBalances::class);
 
-        $data['lines'] = $record->lines()->with(['contact.employeeProfile', 'parts', 'run'])->get()->sortBy('contact.name')
+        $data['lines'] = $record->lines()->with('contact.employeeProfile')->get()->sortBy('contact.name')
             ->mapWithKeys(fn (PayrollLine $line) => ['line-'.$line->id => PayrollLinesRepeater::row(
-                $line, $line->contact->name, (string) $advances->openTotal($line->contact_id), $line->homeLocationId(),
+                $line, $line->contact, (string) $advances->openTotal($line->contact_id),
             )])->all();
 
         return [...$data, 'posting_date' => $record->posting_date->toDateString()];

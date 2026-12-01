@@ -43,6 +43,7 @@ class Location extends Model
         'email',
         'website',
         'is_active',
+        'safe_account_id',
         'default_price_group_id',
         'invoice_layout_id',
         'receipt_layout_id',

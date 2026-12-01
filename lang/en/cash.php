@@ -10,6 +10,8 @@ return [
         'session_closed' => 'The shift is closed.',
         'no_session' => 'Open a shift first.',
         'no_cash_method' => 'No cash payment method is linked to a cash box account.',
+        'safe_is_drawer' => ':box is a branch drawer; the branch box must be apart from the drawer.',
+        'drawer_is_safe' => ':box is a branch box; the drawer must be apart from it.',
         'branch_shift_open' => 'Branch :branch has a shift open. Close it first.',
         'not_a_box' => 'This account is neither a cash box nor a bank.',
         'session_not_closed' => 'The shift is not closed.',

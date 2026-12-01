@@ -126,9 +126,12 @@ class TreasuryResource extends Resource
             Select::make('sub_type')->label(__('Type'))->required()->live()->default(AccountSubType::Cash->value)
                 ->options([AccountSubType::Cash->value => AccountSubType::Cash->getLabel(), AccountSubType::Bank->value => AccountSubType::Bank->getLabel()])
                 ->disabledOn('edit'),
-            Select::make('location_id')->label(__('Cash box of branch'))->options(fn () => self::branchOptions())
-                ->helperText(__('The branch drawer posts its cash here from now on. Leave empty for a box of its own (e.g. the main safe).'))
-                ->visibleOn('create'),
+            Select::make('location_id')->label(__('Drawer of branch'))->options(fn () => self::branchOptions())->live()
+                ->helperText(__('The shifts of the branch post their cash here. Leave empty for a box of its own.'))
+                ->visible(fn (string $operation, Get $get) => $operation === 'create' && blank($get('safe_location_id'))),
+            Select::make('safe_location_id')->label(__('Box of branch'))->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))->live()
+                ->helperText(__('Apart from the drawer: the accountant receives the shifts into it, and the admin pages pay from it.'))
+                ->visible(fn (string $operation, Get $get) => $operation === 'create' && blank($get('location_id'))),
             TextInput::make('bank_name')->label(__('Bank name'))->maxLength(255)
                 ->visible(fn (Get $get) => in_array($get('sub_type'), [AccountSubType::Bank->value, AccountSubType::Bank], true)),
             TextInput::make('account_number')->label(__('Account number'))->maxLength(60)
@@ -163,6 +166,9 @@ class TreasuryResource extends Resource
             if (filled($data['location_id'] ?? null)) {
                 self::assignAndTell($account, (int) $data['location_id']);
             }
+            if (filled($data['safe_location_id'] ?? null)) {
+                app(BranchCash::class)->assignSafe($account, (int) $data['safe_location_id']);
+            }
             self::forgetBranches();
 
             return $account;
@@ -180,7 +186,9 @@ class TreasuryResource extends Resource
                     ->formatStateUsing(fn (string $state, Account $record) => e($state).($record->is_active ? '' : ' <span style="margin-inline-start:.5rem;padding:.05rem .5rem;border:1px solid currentColor;border-radius:9999px;font-size:.75rem;font-weight:500;color:var(--danger-500)">'.e(__('Inactive')).'</span>'))
                     ->description(fn (Account $record) => $record->bank_name),
                 TextColumn::make('sub_type')->label(__('Type'))->badge(),
-                TextColumn::make('branches')->label(__('Cash box of branch'))->placeholder('—')->listWithLineBreaks()
+                TextColumn::make('safe_of')->label(__('Box of branch'))->placeholder('—')
+                    ->state(fn (Account $record) => Location::query()->whereKey(app(BranchCash::class)->safesByAccount()[$record->id] ?? [])->pluck('name')->implode('، ') ?: null),
+                TextColumn::make('branches')->label(__('Drawer of branch'))->placeholder('—')->listWithLineBreaks()
                     ->state(function (Account $record) {
                         $now = Location::query()->whereKey(self::branchesOf($record))->pluck('name')->implode('، ');
                         $next = Location::query()->whereKey(app(BranchCash::class)->nextBoxes()[$record->id] ?? [])->pluck('name')->implode('، ');
@@ -193,7 +201,7 @@ class TreasuryResource extends Resource
                 IconColumn::make('is_active')->label(__('Active'))->boolean()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                Filter::make('branch_boxes')->label(__('Branch cash boxes only'))
+                Filter::make('branch_boxes')->label(__('Branch drawers only'))
                     ->query(fn (Builder $query) => $query->whereKey(array_keys(app(BranchCash::class)->branchesByBox()))),
                 SelectFilter::make('sub_type')->label(__('Type'))
                     ->options([AccountSubType::Cash->value => AccountSubType::Cash->getLabel(), AccountSubType::Bank->value => AccountSubType::Bank->getLabel()]),
@@ -205,7 +213,16 @@ class TreasuryResource extends Resource
             ->recordActions([
                 Action::make('statement')->label(__('Cash box statement'))->icon('heroicon-o-book-open')->color('gray')
                     ->url(fn (Account $record) => self::getUrl('statement', ['record' => $record])),
-                Action::make('assignBranch')->label(__('Make it a branch box'))->icon('heroicon-o-building-storefront')->color('gray')
+                Action::make('assignSafe')->label(__('Make it the box of a branch'))->icon('heroicon-o-archive-box')->color('gray')
+                    ->visible(fn () => (bool) auth()->user()?->can('accounts.manage'))
+                    ->modalDescription(__('Apart from the drawer: the accountant receives the shifts of the branch into it, and the admin pages pay from it and take into it.'))
+                    ->schema([Select::make('location_id')->label(__('Location'))->required()->options(fn () => Location::query()->orderBy('name')->pluck('name', 'id'))])
+                    ->action(function (Account $record, array $data) {
+                        DomainGuard::run(fn () => app(BranchCash::class)->assignSafe($record, (int) $data['location_id']));
+                        Notification::make()->success()->title(__(':box is now the box of :branch.', ['box' => $record->name,
+                            'branch' => Location::query()->whereKey($data['location_id'])->value('name')]))->send();
+                    }),
+                Action::make('assignBranch')->label(__('Make it a branch drawer'))->icon('heroicon-o-building-storefront')->color('gray')
                     ->visible(fn () => (bool) auth()->user()?->can('accounts.manage'))
                     ->modalDescription(__('The branch drawer posts its cash to this box from now on; what is already on its old box stays there and can be moved with an account transfer.'))
                     ->schema([Select::make('location_id')->label(__('Location'))->required()->options(fn () => self::branchOptions())])
