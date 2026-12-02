@@ -57,26 +57,22 @@ it('keeps the shifts in the drawer: the box gets their cash only when the accoun
     expect(($this->balance)($this->drawer))->toEqual(0.0)->and(($this->balance)($this->safe->id))->toEqual(100.0);
 });
 
-it('pays and takes on the admin pages from the branch box, never touching the open shift', function () {
-    $tea = makeVariation([], ['sell_price' => 10, 'sell_price_inc_tax' => 10]);
-    makePurchase(makeSupplier(), [[$tea, 20, 6]]);
-    $shift = openSession();
-    sell([[$tea, 5]], [cash(50)], ['cashSessionId' => $shift->id]);
-    $expected = fn () => (float) (string) app(CashSessionSummary::class)->expectedCash($shift->refresh());
-
+it('pays and takes from the branch box with no shift open; with one open the money is the shift\'s', function () {
     livewire(ListReceiptVouchers::class)
         ->callAction('newVoucher', ($this->voucher)(['party' => 'customer', 'contact_id' => makeCustomer()->id, 'amount' => 300]))
         ->assertHasNoActionErrors();
     livewire(ListPaymentVouchers::class)
         ->callAction('newVoucher', ($this->voucher)(['party' => 'supplier', 'contact_id' => makeSupplier()->id, 'amount' => 120]))
         ->assertHasNoActionErrors();
+    expect(Payment::query()->pluck('account_id')->unique()->all())->toBe([$this->safe->id])->and(($this->balance)($this->safe->id))->toEqual(180.0);
 
-    $vouchers = Payment::query()->whereNull('cash_session_id')->get();
-    expect($vouchers)->toHaveCount(2)
-        ->and($vouchers->pluck('account_id')->unique()->all())->toBe([$this->safe->id])
-        ->and(($this->balance)($this->safe->id))->toEqual(180.0)
-        ->and($expected())->toEqual(50.0) // the drawer only has the sale
-        ->and(($this->balance)($this->drawer))->toEqual(50.0);
+    $shift = openSession(null, 500);
+    livewire(ListPaymentVouchers::class)
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'supplier', 'contact_id' => makeSupplier()->id, 'amount' => 70]))
+        ->assertHasNoActionErrors();
+    expect(Payment::query()->latest('id')->first())->cash_session_id->toBe($shift->id)->account_id->toBe($this->drawer)
+        ->and((float) (string) app(CashSessionSummary::class)->expectedCash($shift->refresh()))->toEqual(430.0)
+        ->and(($this->balance)($this->safe->id))->toEqual(180.0);
 });
 
 it('pays salaries from the branch box', function () {

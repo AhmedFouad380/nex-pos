@@ -150,6 +150,7 @@ it('opens a box to the users linked to it only; a box nobody is linked to stays 
     expect(Payment::query()->count())->toBe($before)
         ->and(PaymentActions::chosenBox(['account_id' => $theirs->id]))->toBeNull();
 
+    fillBox($this->main->id, 5);
     livewire(ListPaymentVouchers::class)
         ->callAction('newVoucher', ['party' => 'supplier', 'contact_id' => makeSupplier()->id, 'location_id' => $this->location->id,
             'payment_method_id' => cashMethodId(), 'account_id' => $this->main->id, 'amount' => 5, 'paid_at' => now()->toDateTimeString()]);

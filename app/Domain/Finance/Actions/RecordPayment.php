@@ -8,8 +8,10 @@ use App\Domain\CashManagement\Services\BranchCash;
 use App\Domain\CashManagement\Services\CashSessionSummary;
 use App\Domain\CashManagement\Services\ShiftLink;
 use App\Domain\Finance\Data\PaymentData;
+use App\Domain\Finance\Enums\AccountSubType;
 use App\Domain\Finance\Enums\PaymentDirection;
 use App\Domain\Finance\Enums\PaymentMethodType;
+use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\Payment;
 use App\Domain\Finance\Models\PaymentMethod;
 use App\Domain\Finance\Services\Posting;
@@ -18,6 +20,7 @@ use App\Domain\Shared\Enums\DocumentType;
 use App\Support\Decimal;
 use App\Support\DomainException;
 use Brick\Math\BigDecimal;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -41,11 +44,15 @@ final class RecordPayment
         return DB::transaction(function () use ($data, $amount) {
             $method = PaymentMethod::query()->findOrFail($data->paymentMethodId);
             $branchAccountId = $data->accountId === null ? $this->accountFor($method, $data->locationId) : $this->branchAccount($method, $data->locationId);
-            $accountId = $data->accountId ?? $this->defaultAccountFor($method, $data->locationId, $data->cashSessionId);
+            $accountId = $data->accountId ?? $this->defaultAccountFor($method, $data->locationId, $data->cashSessionId, $data->paidAt);
             $cashSessionId = $data->cashSessionId
                 ?? app(ShiftLink::class)->resolve($data->locationId, $method, $accountId, $branchAccountId, $data->paidAt);
             if ($cashSessionId !== null && $data->direction === PaymentDirection::Out && $method->type === PaymentMethodType::Cash && ! ShiftLink::suspended()) {
                 $this->assertDrawerCovers($cashSessionId, $amount);
+            }
+            if ($cashSessionId === null && $data->direction === PaymentDirection::Out && $method->type === PaymentMethodType::Cash
+                && $accountId !== $branchAccountId && ! ShiftLink::suspended()) {
+                $this->assertBoxCovers($accountId, $amount);
             }
 
             $payment = Payment::query()->create([
@@ -96,21 +103,45 @@ final class RecordPayment
         }
     }
 
-    /** The money account a method uses at a location (its branch account, else its own). */
-    /**
-     * Where money goes when no box is named: cash on a shift (the till, a shift operation) in the branch's drawer;
-     * cash from the admin pages in the branch's خزنة when it has one apart from the drawer; anything else as accountFor.
-     */
-    public function defaultAccountFor(PaymentMethod $method, ?int $locationId, ?int $cashSessionId = null): int
+    /** Cash paid out of a box (not a shift) never takes it below zero. The row is locked, as for the drawer. */
+    private function assertBoxCovers(int $accountId, BigDecimal $amount): void
     {
-        if ($method->type === PaymentMethodType::Cash && $cashSessionId === null && ! ShiftLink::suspended()
-            && $safe = app(BranchCash::class)->safeFor($locationId)) {
-            return $safe;
+        $box = Account::query()->whereKey($accountId)->where('sub_type', AccountSubType::Cash)->lockForUpdate()->first();
+        if ($box === null) {
+            return;
         }
-
-        return $this->accountFor($method, $locationId);
+        $balance = app(BranchCash::class)->balances([$box->id])[$box->id];
+        if ($amount->isGreaterThan($balance)) {
+            throw new DomainException(__('cash.errors.box_short', ['box' => $box->name,
+                'amount' => number_format((float) (string) $amount, 2), 'balance' => number_format((float) (string) $balance, 2)]));
+        }
     }
 
+    /**
+     * Where money goes when no box is named. Cash while a shift is open at the branch (and on the till) is the shift's.
+     * With no shift, whoever may close other people's shifts uses the branch's خزنة; anyone else stays on the drawer,
+     * where ShiftLink refuses them.
+     */
+    public function defaultAccountFor(PaymentMethod $method, ?int $locationId, ?int $cashSessionId = null, CarbonInterface|string|null $paidAt = null): int
+    {
+        $drawer = $this->branchAccount($method, $locationId);
+        if ($method->type !== PaymentMethodType::Cash || $cashSessionId !== null || ShiftLink::suspended()
+            || ($drawer !== null && app(ShiftLink::class)->openShiftFor($locationId, $method, $drawer, $drawer, $paidAt) !== null)
+            || (auth()->user() !== null && ! auth()->user()->can('cash_register.close_others'))) {
+            return $this->accountFor($method, $locationId);
+        }
+
+        return $this->boxFor($method, $locationId);
+    }
+
+    /** The branch's خزنة for cash when it has one, whatever shift is open (salaries); else as accountFor. */
+    public function boxFor(PaymentMethod $method, ?int $locationId): int
+    {
+        return ($method->type === PaymentMethodType::Cash ? app(BranchCash::class)->safeFor($locationId) : null)
+            ?? $this->accountFor($method, $locationId);
+    }
+
+    /** The money account a method uses at a location (its branch account, else its own). */
     public function accountFor(PaymentMethod $method, ?int $locationId): int
     {
         return $this->branchAccount($method, $locationId) ?? throw new DomainException(__('finance.errors.method_without_account', ['method' => $method->name]));

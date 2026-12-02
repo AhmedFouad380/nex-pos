@@ -55,7 +55,7 @@ class ViewPayrollRun extends ViewRecord
         if ($method === null || blank($locationId)) {
             return null;
         }
-        $box = rescue(fn () => app(RecordPayment::class)->defaultAccountFor($method, (int) $locationId), null, false);
+        $box = rescue(fn () => app(RecordPayment::class)->boxFor($method, (int) $locationId), null, false);
 
         return $box && Account::query()->whereKey($box)->usableBy(auth()->user())->exists() ? $box : null;
     }

@@ -155,6 +155,7 @@ it('opens each voucher page with its own permission, not with view payments', fu
 it('pays a voucher from another box chosen by the accountant, outside the shift; a cashier stays on the branch box', function () {
     $session = openSession(); // nothing in the drawer
     $custody = Account::query()->create(['code' => '1029901', 'name' => 'عهدة المحاسب', 'type' => 'asset', 'sub_type' => 'cash', 'is_postable' => true]);
+    fillBox($custody->id, 250);
     $supplier = makeSupplier();
 
     livewire(ListPaymentVouchers::class)

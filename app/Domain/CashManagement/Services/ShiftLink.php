@@ -4,7 +4,9 @@ namespace App\Domain\CashManagement\Services;
 
 use App\Domain\CashManagement\Enums\CashSessionStatus;
 use App\Domain\CashManagement\Models\CashSession;
+use App\Domain\Finance\Enums\AccountSubType;
 use App\Domain\Finance\Enums\PaymentMethodType;
+use App\Domain\Finance\Models\Account;
 use App\Domain\Finance\Models\PaymentMethod;
 use App\Domain\Foundation\Models\Location;
 use App\Support\DomainException;
@@ -52,6 +54,12 @@ final class ShiftLink
         if ($sessionId === null && ! self::$suspended && $user !== null && $this->isBranchCash($locationId, $method, $accountId, $branchAccountId)
             && ! $user->can('cash_register.close_others')) {
             throw new DomainException(__('cash.errors.no_open_shift', ['branch' => Location::query()->whereKey($locationId)->value('name')]));
+        }
+
+        // نقدية الورديات belongs to shifts: with none open on that date, even a manager names a box
+        if ($sessionId === null && ! self::$suspended && $this->isBranchCash($locationId, $method, $accountId, $branchAccountId)
+            && Account::query()->whereKey($accountId)->value('sub_type') === AccountSubType::ShiftCash) {
+            throw new DomainException(__('cash.errors.shift_cash_needs_shift', ['branch' => Location::query()->whereKey($locationId)->value('name')]));
         }
 
         return $sessionId;

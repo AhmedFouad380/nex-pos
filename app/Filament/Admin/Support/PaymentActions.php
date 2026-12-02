@@ -101,25 +101,25 @@ final class PaymentActions
 
     /**
      * من الوردية / من خزنة: with a shift open at the branch, cash comes out of (or goes into) its drawer — the shift
-     * follows it — or a box apart from it, leaving the shift alone. A box is offered to whoever may choose one, or
-     * when the branch has a box of its own.
+     * follows it — or a box apart from it, leaving the shift alone. It starts from the shift; a box is only for
+     * whoever may choose one.
      *
      * @param  ?Closure(Get): ?int  $location
      */
     public static function sourceField(?Closure $location = null): ToggleButtons
     {
         return ToggleButtons::make('source')->label(__('Paid from'))->inline()->live()
-            ->options(function (Get $get) use ($location) {
-                $branch = $location ? $location($get) : null;
-
-                return ['shift' => __('The open shift'), ...(self::mayChooseBox() || app(BranchCash::class)->safeFor($branch) ? ['box' => __('A cash box')] : [])];
-            })
-            ->default(fn (Get $get) => app(BranchCash::class)->safeFor($location ? $location($get) : null) ? 'box' : 'shift')
+            ->options(fn () => ['shift' => __('The open shift'), ...(self::mayChooseBox() ? ['box' => __('A cash box')] : [])])
+            ->default('shift')
             ->visible(fn (Get $get) => self::hasOpenShift($get, $location))
             ->helperText(function (Get $get) use ($location) {
                 $shift = self::openShiftAt($get, $location);
                 if ($shift === null || $get('source') !== 'shift') {
                     return null;
+                }
+
+                if (! auth()->user()?->can('cash_register.view_expected')) { // a blind close stays blind
+                    return __('Shift of :cashier', ['cashier' => $shift->user?->name]);
                 }
 
                 return __('Shift of :cashier — in the drawer now: :amount', ['cashier' => $shift->user?->name,
@@ -131,7 +131,7 @@ final class PaymentActions
     /** After the method or the branch changes: the source and the box start over from their defaults. @param ?Closure(Get): ?int $location */
     public static function resetSource(Get $get, Set $set, ?Closure $location): void
     {
-        $set('source', app(BranchCash::class)->safeFor($location ? $location($get) : null) ? 'box' : 'shift');
+        $set('source', 'shift');
         $set('account_id', self::defaultBox($get, $location));
     }
 
@@ -157,6 +157,10 @@ final class PaymentActions
         $branch = $location ? $location($get) : null;
         if (self::openShiftAt($get, $location) !== null) {
             return $get('source') === 'box' ? app(BranchCash::class)->safeFor($branch) : self::drawerOf($get, $location);
+        }
+
+        if ($method->type === PaymentMethodType::Cash && ! self::mayChooseBox()) {
+            return null; // no shift open: refused on saving
         }
 
         // the branch's خزنة when it has one apart from the drawer, else the drawer's box

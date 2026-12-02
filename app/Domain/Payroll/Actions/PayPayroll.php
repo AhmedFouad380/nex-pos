@@ -76,7 +76,7 @@ final class PayPayroll
                     contactId: $item['line']->contact_id,
                     locationId: $item['location_id'],
                     paidAt: $paidAt ?? now(),
-                    accountId: $accountId,
+                    accountId: $item['box'], // salaries come from the box, not from an open shift
                     cashSessionId: $cashSessionId,
                     reference: $run->number,
                     note: $item['line']->isBranchShare() ? $note.' — '.__('payroll.branch_part', ['branch' => $item['line']->location->name]) : $note,
@@ -101,7 +101,7 @@ final class PayPayroll
         foreach ($lines as $line) {
             $location = $line->location_id ?? $line->contact->employeeProfile?->location_id ?? $fallbackLocation;
             $plan[] = ['line' => $line, 'location_id' => $location, 'amount' => Decimal::of($line->net),
-                'box' => $accountId ?? $this->payments->defaultAccountFor($method, $location)];
+                'box' => $accountId ?? $this->payments->boxFor($method, $location)];
         }
 
         return $plan;

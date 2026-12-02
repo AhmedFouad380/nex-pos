@@ -190,3 +190,12 @@ function fundBox(float|int $amount = 100000, ?int $locationId = null): int
 
     return $box;
 }
+
+/** Puts cash in a given box (owner's capital): a box never pays out more than it holds. */
+function fillBox(int $accountId, float|int $amount): void
+{
+    app(RecordJournalEntry::class)->handle(now()->subDay(), 'تمويل', [
+        ['account_id' => $accountId, 'debit' => $amount],
+        ['account_id' => Account::query()->where('sub_type', AccountSubType::Capital)->value('id'), 'credit' => $amount],
+    ]);
+}
