@@ -182,7 +182,7 @@ class AdvanceRequestResource extends Resource
                     }),
                 Action::make('pay')->label(__('Pay'))->icon('heroicon-o-banknotes')->color('warning')
                     ->visible(fn (AdvanceRequest $r) => $r->status === AdvanceRequestStatus::Approved
-                        && ($u = auth()->user()) instanceof User && $u->can('advances.create') && $u->can('payments.create'))
+                        && ($u = auth()->user()) instanceof User && $u->can('advances.create'))
                     ->modalHeading(fn (AdvanceRequest $r) => __('Pay the advance of :name', ['name' => $r->contact->name]))
                     ->modalDescription(fn (AdvanceRequest $r) => __('Amount').': '.number_format((float) $r->payableAmount(), 2))
                     ->schema(fn (AdvanceRequest $record) => [

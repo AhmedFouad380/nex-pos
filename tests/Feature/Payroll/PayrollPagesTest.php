@@ -7,6 +7,7 @@ use App\Domain\Payroll\Actions\GiveAdvance;
 use App\Domain\Payroll\Enums\PayrollStatus;
 use App\Domain\Payroll\Models\EmployeeAdvance;
 use App\Domain\Payroll\Models\PayrollRun;
+use App\Filament\Admin\Resources\EmployeeAdvances\AdvanceActions;
 use App\Filament\Admin\Resources\EmployeeAdvances\Pages\ListEmployeeAdvances;
 use App\Filament\Admin\Resources\EmployeeAdvances\Pages\ViewEmployeeAdvance;
 use App\Filament\Admin\Resources\Employees\Pages\CreateEmployee;
@@ -25,6 +26,7 @@ use App\Filament\Admin\Resources\PayrollRuns\Pages\ListPayrollRuns;
 use App\Filament\Admin\Resources\PayrollRuns\Pages\ViewPayrollRun;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Spatie\Permission\Models\Role;
 
 use function Pest\Livewire\livewire;
 
@@ -57,6 +59,30 @@ it('creates an employee with salary data and gives an advance from their page', 
 
     expect(EmployeeAdvance::query()->sole()->remaining)->toBe('900.0000')
         ->and($ahmed->refresh()->balance)->toBe('900.0000');
+});
+
+it('lets a branch cashier give advances to the employees of their branch, out of their shift', function () {
+    // like the client's shop-cashier role: may give advances, may not pay invoices or contacts
+    $role = Role::findOrCreate('كاشير محل', 'web')->givePermissionTo(['admin.access', 'advances.view', 'advances.create', 'payments.view']);
+    $cashier = User::factory()->create();
+    $cashier->assignRole($role);
+    $cashier->locations()->attach($this->location->id);
+    $other = Location::query()->create(['name' => 'فرع آخر', 'code' => 'OT']);
+    $ours = makeEmployee('6000');
+    $theirs = makeEmployee('6000', ['location_id' => $other->id]);
+    $shift = openSession($cashier, 1000);
+    $this->actingAs($cashier);
+
+    $page = livewire(ListEmployeeAdvances::class)->assertActionVisible('giveAdvance')->mountAction('giveAdvance');
+    expect(array_keys(AdvanceActions::employees()->pluck('name', 'id')->all()))->toBe([$ours->id]);
+    $page->fillForm(['contact_id' => $ours->id, 'location_id' => $this->location->id, 'amount' => 500, 'payment_method_id' => cashMethodId(),
+        'advance_date' => now()->toDateTimeString()], 'mountedActionSchema0')->callMountedAction()->assertHasNoActionErrors();
+    expect(EmployeeAdvance::query()->sole()->payment)->cash_session_id->toBe($shift->id);
+
+    livewire(ListEmployeeAdvances::class)->callAction('giveAdvance', ['contact_id' => $theirs->id, 'location_id' => $this->location->id,
+        'amount' => 100, 'payment_method_id' => cashMethodId(), 'advance_date' => now()->toDateTimeString()])
+        ->assertHasActionErrors(['contact_id']);
+    expect(EmployeeAdvance::query()->count())->toBe(1);
 });
 
 it('lists advances, repays one in cash and voids a fresh one', function () {

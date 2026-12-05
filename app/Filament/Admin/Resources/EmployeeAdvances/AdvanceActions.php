@@ -11,6 +11,7 @@ use App\Domain\Payroll\Services\AdvanceLimit;
 use App\Filament\Admin\Support\PaymentActions;
 use App\Filament\Support\DomainGuard;
 use App\Filament\Support\UserLocations;
+use App\Models\User;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -21,6 +22,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /** "Give advance" modal, on the advances list and on an employee's page. */
@@ -35,12 +37,13 @@ final class AdvanceActions
             ->visible(function (): bool {
                 $user = auth()->user();
 
-                return $user !== null && $user->can('advances.create') && $user->can('payments.create');
+                // the advance carries its own payment voucher: giving advances is enough (a cashier's comes out of their shift)
+                return $user !== null && $user->can('advances.create');
             })
             ->schema(fn () => [
                 Grid::make(2)->schema([
                     Select::make('contact_id')->label(__('Employee'))->required()->searchable()
-                        ->options(fn () => Contact::query()->where('type', ContactType::Employee)->where('is_active', true)->orderBy('name')->pluck('name', 'id'))->live()
+                        ->options(fn () => self::employees()->orderBy('name')->pluck('name', 'id'))->live()
                         ->visible($employee === null),
                     Select::make('location_id')->label(__('Location'))->required()->options(fn () => UserLocations::options())
                         ->default(fn () => ($employee ? $employee()->employeeProfile?->location_id : null) ?? UserLocations::first())
@@ -72,6 +75,7 @@ final class AdvanceActions
             ])
             ->action(function (array $data) use ($employee) {
                 abort_unless(array_key_exists((int) $data['location_id'], UserLocations::options()), 403);
+                abort_unless(self::employees()->whereKey($employee ? $employee()->id : (int) $data['contact_id'])->exists(), 403);
                 $advance = DomainGuard::run(fn () => app(GiveAdvance::class)->handle([
                     'contact_id' => $employee ? $employee()->id : (int) $data['contact_id'],
                     'location_id' => (int) $data['location_id'],
@@ -87,5 +91,15 @@ final class AdvanceActions
                     ->send();
 
             });
+    }
+
+    /** The active employees the user may give an advance to: those of their own branches, every one for whoever works at all. */
+    public static function employees(): Builder
+    {
+        $user = auth()->user();
+
+        return Contact::query()->where('type', ContactType::Employee)->where('is_active', true)
+            ->when($user instanceof User && ! $user->isSuperAdmin() && ! $user->can('locations.access_all'), fn (Builder $query) => $query
+                ->whereHas('employeeProfile', fn (Builder $profile) => $profile->whereIn('location_id', $user->accessibleLocations()->select('id'))));
     }
 }
