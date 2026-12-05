@@ -19,6 +19,7 @@ use App\Filament\Components\VariationSelect;
 use App\Filament\Support\UserLocations;
 use App\Settings\InventorySettings;
 use App\Settings\PurchaseSettings;
+use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
@@ -76,6 +77,11 @@ final class PurchaseForm
                 ])))
                 ->schema(array_values(array_filter([
                     VariationSelect::make('variation_id')->live()
+                        // an item not in the catalog yet is added from here, without leaving the invoice
+                        ->createOptionForm(QuickProduct::form())
+                        ->createOptionUsing(fn (array $data) => QuickProduct::create($data))
+                        ->createOptionAction(fn (Action $action) => $action->modalHeading(__('New product'))->modalWidth('2xl')
+                            ->visible(fn () => (bool) auth()->user()?->can('products.create')))
                         ->afterStateUpdated(function ($state, Set $set) {
                             $variation = $state ? Variation::query()->with('product')->find($state) : null;
                             $set('unit_id', $variation?->product->unit_id);

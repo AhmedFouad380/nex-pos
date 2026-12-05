@@ -108,7 +108,8 @@ final class PaymentActions
      */
     public static function sourceField(?Closure $location = null): ToggleButtons
     {
-        return ToggleButtons::make('source')->label(__('Paid from'))->inline()->live()
+        // in or out: the money goes into or comes out of the open shift's drawer, or a box
+        return ToggleButtons::make('source')->label(__('Recorded on'))->inline()->live()
             ->options(fn () => ['shift' => __('The open shift'), ...(self::mayChooseBox() ? ['box' => __('A cash box')] : [])])
             ->default('shift')
             ->visible(fn (Get $get) => self::hasOpenShift($get, $location))

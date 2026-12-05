@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Catalog\Models\Variation;
 use App\Domain\CRM\Models\Contact;
 use App\Domain\Foundation\Models\Location;
 use App\Domain\Inventory\Services\StockLedger;
@@ -18,6 +19,7 @@ use App\Filament\Admin\Resources\PurchaseReturns\Pages as ReturnPages;
 use App\Filament\Admin\Resources\Purchases\Pages as PurchasePages;
 use App\Filament\Admin\Resources\Suppliers\Pages as SupplierPages;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 
 use function Pest\Livewire\livewire;
@@ -67,6 +69,33 @@ it('creates a purchase with immediate payment from the form', function () {
 
     livewire(ListPaymentVouchers::class)->assertOk();
     livewire(ViewPaymentVoucher::class, ['record' => $purchase->allocations()->first()->payment_id])->assertOk();
+});
+
+it('adds a new item from the purchase line and buys it on the same invoice', function () {
+    $page = livewire(PurchasePages\CreatePurchase::class)
+        ->fillForm(['supplier_id' => makeSupplier()->id, 'location_id' => $this->location->id, 'purchase_date' => now()->toDateTimeString(), 'status' => 'received']);
+    $key = array_key_first($page->get('data.items'));
+    $component = "items.{$key}.variation_id";
+
+    // a barcode another item already has stops it
+    $this->item->barcodes()->create(['barcode' => '6220000000011']);
+    $page->callAction(TestAction::make('createOption')->schemaComponent($component),
+        ['name' => 'شاي ليبتون', 'purchase_price' => 0, 'sell_price' => 12, 'barcodes' => ['6220000000011']])
+        ->assertHasActionErrors();
+
+    // the form stays open with the reason; another barcode goes through
+    $page->fillForm(['barcodes' => ['6220000000028'], 'purchase_price' => 8], 'mountedActionSchema0')->callMountedAction()
+        ->assertHasNoActionErrors();
+    $tea = Variation::query()->whereHas('product', fn ($query) => $query->where('name', 'شاي ليبتون'))->sole();
+    expect((int) $page->get("data.items.{$key}.variation_id"))->toBe($tea->id)
+        ->and($tea->barcodes()->value('barcode'))->toBe('6220000000028')
+        ->and($tea->product->locations()->count())->toBe(Location::query()->where('is_active', true)->count());
+
+    // the line takes its unit and cost by itself, like a picked item
+    expect((int) $page->get("data.items.{$key}.unit_id"))->toBe($tea->product->unit_id)
+        ->and((float) $page->get("data.items.{$key}.unit_cost"))->toBe(8.0);
+    $page->set("data.items.{$key}.qty", 5)->call('create')->assertHasNoFormErrors();
+    expect((string) app(StockLedger::class)->onHand($tea->id, $this->location->id))->toBe('5.0000');
 });
 
 it('prefills a purchase from an order and closes the order', function () {
