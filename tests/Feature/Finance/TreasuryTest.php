@@ -245,6 +245,18 @@ it('lets a manager correct the opening and counted cash of a shift, logged with 
         ->toThrow(DomainException::class, 'ألغِ الاستلام');
 });
 
+it('takes on a shift a customer found by searching, past the first names listed', function () {
+    foreach (range(1, 55) as $i) {
+        makeCustomer(['name' => 'أ عميل '.$i]);
+    }
+    $late = makeCustomer(['name' => 'ي آخر عميل']);
+    livewire(ViewCashSession::class, ['record' => $this->session->id])
+        ->callAction('addOperation', ['kind' => 'receipt', 'party' => 'customer', 'contact_id' => $late->id, 'amount' => 5,
+            'at' => $this->session->closed_at->toDateTimeString()])
+        ->assertHasNoActionErrors();
+    expect(Payment::query()->where('contact_id', $late->id)->sole()->cash_session_id)->toBe($this->session->id);
+});
+
 it('adds a forgotten operation to a shift: on a closed one the expected and the shortage follow', function () {
     $supplier = makeSupplier();
     // closed: expected 100, counted 100 — a 30 voucher was paid out and forgotten

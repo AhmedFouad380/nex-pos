@@ -29,6 +29,7 @@ use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /** X report while open, Z report once closed. A manager can close someone else's shift. */
@@ -128,12 +129,12 @@ class ViewCashSession extends Page
                     Select::make('contact_id')->label(fn (Get $get) => $get('kind') === 'advance' ? __('Employee') : __('Name'))->searchable()
                         ->required(fn (Get $get) => $get('kind') === 'advance' || (in_array($get('kind'), ['payment', 'receipt'], true) && $get('party') !== 'account'))
                         ->visible(fn (Get $get) => $get('kind') === 'advance' || (in_array($get('kind'), ['payment', 'receipt'], true) && $get('party') !== 'account'))
-                        ->options(fn (Get $get) => Contact::query()->where('is_active', true)
-                            ->whereIn('type', match (true) {
-                                $get('kind') === 'advance', $get('party') === 'employee' => [ContactType::Employee],
-                                $get('party') === 'customer' => [ContactType::Customer, ContactType::Both],
-                                default => [ContactType::Supplier, ContactType::Both],
-                            })->orderBy('name')->limit(500)->pluck('name', 'id')),
+                        // the first 50 listed, the rest found by searching (name, mobile or code)
+                        ->options(fn (Get $get) => self::contacts($get)->orderBy('name')->limit(50)->pluck('name', 'id')->all())
+                        ->getSearchResultsUsing(fn (Get $get, string $search) => self::contacts($get)
+                            ->where(fn ($query) => $query->where('name', 'like', "%{$search}%")->orWhere('mobile', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"))
+                            ->orderBy('name')->limit(50)->pluck('name', 'id')->all())
+                        ->getOptionLabelUsing(fn (Get $get, $value) => self::contacts($get)->whereKey($value)->value('name')),
                     Select::make('counter_account_id')->label(__('Paid for (account)'))->searchable()->options(fn () => AccountOptions::manual())
                         ->required(fn (Get $get) => $get('kind') === 'payment' && $get('party') === 'account')
                         ->visible(fn (Get $get) => $get('kind') === 'payment' && $get('party') === 'account'),
@@ -163,5 +164,15 @@ class ViewCashSession extends Page
                 ->url(fn () => CashHandoverResource::getUrl('receive', ['location' => $this->session()->cashRegister->location_id])),
             ActivityHistoryAction::make(),
         ];
+    }
+
+    /** Who the shift operation can be with: employees for an advance, else the chosen party's active contacts. */
+    private static function contacts(Get $get): Builder
+    {
+        return Contact::query()->where('is_active', true)->whereIn('type', match (true) {
+            $get('kind') === 'advance', $get('party') === 'employee' => [ContactType::Employee],
+            $get('party') === 'customer' => [ContactType::Customer, ContactType::Both],
+            default => [ContactType::Supplier, ContactType::Both],
+        });
     }
 }

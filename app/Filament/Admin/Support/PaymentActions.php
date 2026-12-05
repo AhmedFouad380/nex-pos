@@ -346,6 +346,8 @@ final class PaymentActions
                         ->visible(fn (Get $get) => $get('party') !== 'account')
                         ->options(fn (Get $get) => $contacts($get('party')))
                         ->getSearchResultsUsing(fn (Get $get, string $search) => $contacts($get('party'), $search))
+                        // only the first 50 names are listed: a name found by searching is still a valid choice
+                        ->getOptionLabelUsing(fn (Get $get, $value) => Contact::query()->whereIn('type', $types($get('party')))->whereKey($value)->value('name'))
                         ->live()
                         ->helperText(function (Get $get) {
                             $balance = filled($get('contact_id')) ? Contact::query()->whereKey($get('contact_id'))->value('balance') : null;

@@ -48,6 +48,23 @@ it('receives from a customer on the receipt vouchers page and settles the open i
     livewire(ViewReceiptVoucher::class, ['record' => $receipt->id])->assertOk()->assertSee($receipt->number);
 });
 
+it('takes a customer found by searching, past the first names listed', function () {
+    foreach (range(1, 55) as $i) {
+        makeCustomer(['name' => 'أ عميل '.$i]);
+    }
+    $late = makeCustomer(['name' => 'ي آخر عميل']);
+
+    livewire(ListReceiptVouchers::class)
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'customer', 'contact_id' => $late->id, 'amount' => 20]))
+        ->assertHasNoActionErrors();
+    expect(Payment::query()->where('contact_id', $late->id)->exists())->toBeTrue();
+
+    // a supplier is still not a customer
+    livewire(ListReceiptVouchers::class)
+        ->callAction('newVoucher', ($this->voucher)(['party' => 'customer', 'contact_id' => makeSupplier()->id, 'amount' => 20]))
+        ->assertHasActionErrors(['contact_id']);
+});
+
 it('pays a supplier on the payment vouchers page and keeps each page to its own direction', function () {
     $supplier = makeSupplier();
 
