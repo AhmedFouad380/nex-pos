@@ -138,10 +138,19 @@ it('prints barcode labels from a purchase and from selected products', function 
         ->assertOk()->assertSee('شاي العروسة')->assertSee('6221234567890')->assertSee('12.00')->getContent();
     expect(substr_count($html, 'class="label"'))->toBe(2)->and($html)->toContain('repeat(4, 48.5mm)');
 
+    // the item code the cashier types in the POS search, on its own line next to the barcode
+    $withCode = $this->get(route('print.labels', ['template' => $template->id, 'items' => [$tea->id => 1], 'show' => ['barcode', 'sku']]))->getContent();
+    expect($withCode)->toContain('6221234567890')->toContain('class="sku">'.__('label_fields.sku').': '.$tea->sku);
+    expect($html)->not->toContain('class="sku"');
+
     livewire(ManageLabelTemplates::class)->assertOk()
         ->callAction('create', ['name' => 'رول 50×30', 'is_continuous' => true, 'is_default' => true, 'paper' => ['label_width' => 50, 'label_height' => 30]])
         ->assertHasNoActionErrors();
     expect(LabelTemplate::query()->where('is_default', true)->value('name'))->toBe('رول 50×30');
+    // a roll: no page size of its own, so the browser never sends a 50×30 label as landscape and the printer never turns it
+    $roll = $this->get(route('print.labels', ['items' => [$tea->id => 2]]))->assertOk()->getContent();
+    expect($roll)->toContain('@page { margin: 0; }')->not->toContain('size: 50mm')
+        ->and($roll)->toContain('width: 50mm; height: 30mm')->and(substr_count($roll, 'class="label"'))->toBe(2);
     expect($page)->not->toBeNull();
 });
 

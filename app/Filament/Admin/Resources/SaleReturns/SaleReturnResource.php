@@ -30,6 +30,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -99,6 +100,8 @@ class SaleReturnResource extends Resource
                 TextEntry::make('sale.invoice_no')->label(__('Invoice')),
                 TextEntry::make('customer.name')->label(__('Customer')),
                 TextEntry::make('return_date')->label(__('Date'))->dateTime(),
+                TextEntry::make('location.name')->label(__('Location'))->placeholder('—'),
+                TextEntry::make('creator.name')->label(__('Returned by'))->placeholder('—'),
                 TextEntry::make('payment_status')->label(__('Refund status'))->badge(),
                 TextEntry::make('reason')->label(__('Reason'))->placeholder('—'),
                 TextEntry::make('voided_at')->label(__('Voided'))->dateTime()->color('danger')->visible(fn ($record) => $record->voided_at !== null),
@@ -126,17 +129,22 @@ class SaleReturnResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['customer', 'sale']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['customer', 'sale', 'location', 'creator']))
             ->defaultSort('return_date', 'desc')
             ->columns([
                 TextColumn::make('number')->label(__('Number'))->searchable()->weight('bold')->description(fn ($record) => $record->voided_at ? __('Voided') : null),
                 TextColumn::make('return_date')->label(__('Date'))->date()->sortable(),
                 TextColumn::make('sale.invoice_no')->label(__('Invoice'))->searchable(),
                 TextColumn::make('customer.name')->label(__('Customer'))->searchable(),
+                TextColumn::make('location.name')->label(__('Location'))->placeholder('—'),
+                TextColumn::make('creator.name')->label(__('Returned by'))->placeholder('—'),
                 TextColumn::make('total')->label(__('Total'))->numeric(2),
                 TextColumn::make('payment_status')->label(__('Refund status'))->badge(),
             ])
-            ->filters([Filter::make('hide_voided')->label(__('Hide voided'))->default()->query(fn (Builder $query) => $query->whereNull('voided_at'))])
+            ->filters([
+                SelectFilter::make('location_id')->label(__('Location'))->options(fn () => static::userLocationOptions()),
+                Filter::make('hide_voided')->label(__('Hide voided'))->default()->query(fn (Builder $query) => $query->whereNull('voided_at')),
+            ])
             ->recordActions([ViewAction::make()]);
     }
 

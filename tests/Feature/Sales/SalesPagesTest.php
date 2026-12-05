@@ -53,8 +53,13 @@ it('returns a sale from its page with an immediate refund', function () {
     expect($return->reason)->toBe('عيب صناعة')
         ->and((string) $return->total)->toBe('10.0000')->and($return->payment_status)->toBe(PaymentStatus::Paid)
         ->and((string) app(StockLedger::class)->onHand($this->tea->id, $this->location->id))->toBe('7.0000');
-    livewire(ReturnPages\ViewSaleReturn::class, ['record' => $return->id])->assertOk();
-    livewire(ReturnPages\ListSaleReturns::class)->assertCanSeeTableRecords([$return]);
+    livewire(ReturnPages\ViewSaleReturn::class, ['record' => $return->id])->assertOk()
+        ->assertSee($this->location->name)->assertSee(__('Returned by'))->assertSee($return->creator->name);
+    livewire(ReturnPages\ListSaleReturns::class)->assertCanSeeTableRecords([$return])
+        ->assertTableColumnStateSet('location.name', $this->location->name, $return)
+        ->assertTableColumnStateSet('creator.name', $return->creator->name, $return)
+        ->filterTable('location_id', $this->location->id)->assertCanSeeTableRecords([$return])
+        ->filterTable('location_id', Location::query()->create(['name' => 'فرع آخر', 'code' => 'OTH'])->id)->assertCanNotSeeTableRecords([$return]);
 });
 
 it('voids a sale from its page', function () {
